@@ -52,9 +52,11 @@ import {
   fetchSavedReports,
   fetchUserProfile,
   fetchWatchlist,
+  getSupabaseClient,
+  initSupabase,
+  isSupabaseConfigured,
   removeFromWatchlist,
   saveDeskReportToCloud,
-  supabase,
 } from './lib/supabase';
 import { marketStream, type ConnectionTelemetry } from './lib/wsManager';
 import { ChartAiPage } from './pages/ChartAiPage';
@@ -114,6 +116,7 @@ export function App() {
   const [proModalOpen, setProModalOpen] = useState(false);
 
   // Supabase User + Cloud Data
+  const [supabaseReady, setSupabaseReady] = useState(isSupabaseConfigured());
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
@@ -257,20 +260,25 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!supabase) return;
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
 
-    void supabase.auth.getSession().then(({ data }) => {
-      const sess = data.session;
-      setUserId(sess?.user.id ?? null);
-      setUserEmail(sess?.user.email ?? null);
-      setAccessToken(sess?.access_token ?? null);
-      if (sess?.user.id) {
-        void syncCloudData(sess.user.id);
-      }
-    });
+    void initSupabase().then((sb) => {
+      if (!active || !sb) return;
+      setSupabaseReady(true);
 
-    const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, sess) => {
+      void sb.auth.getSession().then(({ data }) => {
+        if (!active) return;
+        const sess = data.session;
+        setUserId(sess?.user.id ?? null);
+        setUserEmail(sess?.user.email ?? null);
+        setAccessToken(sess?.access_token ?? null);
+        if (sess?.user.id) {
+          void syncCloudData(sess.user.id);
+        }
+      });
+
+      const { data: listener } = sb.auth.onAuthStateChange((_event, sess) => {
         setUserId(sess?.user.id ?? null);
         setUserEmail(sess?.user.email ?? null);
         setAccessToken(sess?.access_token ?? null);
@@ -282,10 +290,15 @@ export function App() {
           setAlerts([]);
           setSavedReports([]);
         }
-      },
-    );
+      });
 
-    return () => listener.subscription.unsubscribe();
+      unsubscribe = () => listener.subscription.unsubscribe();
+    });
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
   }, [syncCloudData]);
 
   // Client-side deterministic QuantTelemetry
@@ -541,7 +554,7 @@ export function App() {
             {userId ? (
               <button
                 type="button"
-                onClick={() => void supabase?.auth.signOut()}
+                onClick={() => void getSupabaseClient()?.auth.signOut()}
                 className="neu-btn flex w-full items-center justify-between bg-[#FFFFFF] px-3 py-2 text-[11px] font-bold text-[#1A1A1A]"
               >
                 <span className="truncate">{userEmail ?? 'Signed In'}</span>
@@ -801,10 +814,18 @@ export function App() {
       {/* Auth Modal */}
       <AuthModal
         open={authModalOpen}
+        supabaseReady={supabaseReady}
         reason={authReason}
         onClose={() => setAuthModalOpen(false)}
         onSuccess={() => {
-          if (userId) void syncCloudData(userId);
+          const sb = getSupabaseClient();
+          if (sb) {
+            void sb.auth.getSession().then(({ data }) => {
+              if (data.session?.user.id) {
+                void syncCloudData(data.session.user.id);
+              }
+            });
+          }
         }}
       />
 

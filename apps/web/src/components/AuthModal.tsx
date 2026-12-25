@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { Lock, Mail, Sparkles, X } from 'lucide-react';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { getSupabaseClient, initSupabase } from '../lib/supabase';
 
 interface AuthModalProps {
   open: boolean;
+  supabaseReady: boolean;
   reason?: string;
   onClose: () => void;
   onSuccess: () => void;
@@ -11,6 +12,7 @@ interface AuthModalProps {
 
 export function AuthModal({
   open,
+  supabaseReady,
   reason,
   onClose,
   onSuccess,
@@ -26,8 +28,11 @@ export function AuthModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!supabase) {
-      setError('Supabase environment variables are not configured yet.');
+    const sb = getSupabaseClient() ?? (await initSupabase());
+    if (!sb) {
+      setError(
+        'Supabase URL / Anon key not available. Check SUPABASE_URL and SUPABASE_ANON_KEY in Cloudflare Worker Variables.',
+      );
       return;
     }
 
@@ -37,7 +42,7 @@ export function AuthModal({
 
     try {
       if (mode === 'signin') {
-        const { error: signInErr } = await supabase.auth.signInWithPassword({
+        const { error: signInErr } = await sb.auth.signInWithPassword({
           email,
           password,
         });
@@ -45,7 +50,7 @@ export function AuthModal({
         onSuccess();
         onClose();
       } else {
-        const { error: signUpErr } = await supabase.auth.signUp({
+        const { error: signUpErr } = await sb.auth.signUp({
           email,
           password,
         });
@@ -62,9 +67,10 @@ export function AuthModal({
   };
 
   const handleGoogleLogin = async () => {
-    if (!supabase) return;
+    const sb = getSupabaseClient() ?? (await initSupabase());
+    if (!sb) return;
     setError(null);
-    const { error: oauthErr } = await supabase.auth.signInWithOAuth({
+    const { error: oauthErr } = await sb.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: window.location.origin },
     });
@@ -95,11 +101,11 @@ export function AuthModal({
             'Sync your Watchlist, Price Alerts, Saved AI Reports, and Pro plan across web & Android.'}
         </p>
 
-        {!isSupabaseConfigured && (
+        {!supabaseReady && (
           <div className="mt-4 border-2 border-[#1A1A1A] bg-[#FEF08A] p-3 text-xs font-bold text-[#1A1A1A]">
-            Guest mode is active. Set <code>VITE_SUPABASE_URL</code> and{' '}
-            <code>VITE_SUPABASE_ANON_KEY</code> in Cloudflare Build variables to
-            enable sign-in.
+            Guest mode is active. Ensure <code>SUPABASE_URL</code> and{' '}
+            <code>SUPABASE_ANON_KEY</code> (Publishable / anon public key) are
+            set in Cloudflare Worker Variables to enable sign-in.
           </div>
         )}
 
@@ -152,7 +158,7 @@ export function AuthModal({
 
           <button
             type="submit"
-            disabled={loading || !isSupabaseConfigured}
+            disabled={loading || !supabaseReady}
             className="neu-btn w-full bg-[#3B82F6] py-2.5 text-sm font-bold uppercase text-white disabled:opacity-50"
           >
             {loading
@@ -165,7 +171,7 @@ export function AuthModal({
 
         <button
           type="button"
-          disabled={!isSupabaseConfigured}
+          disabled={!supabaseReady}
           onClick={handleGoogleLogin}
           className="neu-btn mt-3 w-full bg-[#FFFFFF] py-2.5 text-xs font-bold uppercase text-[#1A1A1A] disabled:opacity-50"
         >

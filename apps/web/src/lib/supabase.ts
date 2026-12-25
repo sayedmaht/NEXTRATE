@@ -11,17 +11,15 @@ import {
   type WatchlistItem,
 } from '@nextrate/shared';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim() ?? '';
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() ?? '';
+const envUrl = import.meta.env.VITE_SUPABASE_URL?.trim() ?? '';
+const envAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() ?? '';
 
-export const isSupabaseConfigured = Boolean(
-  supabaseUrl &&
-    supabaseAnonKey &&
-    !supabaseUrl.includes('your-project-id'),
-);
+function isValidSupabaseConfig(url: string, key: string): boolean {
+  return Boolean(url && key && !url.includes('your-project-id'));
+}
 
-export const supabase: SupabaseClient | null = isSupabaseConfigured
-  ? createClient(supabaseUrl, supabaseAnonKey, {
+let client: SupabaseClient | null = isValidSupabaseConfig(envUrl, envAnonKey)
+  ? createClient(envUrl, envAnonKey, {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
@@ -30,11 +28,52 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
     })
   : null;
 
+let initPromise: Promise<SupabaseClient | null> | null = null;
+
+export function getSupabaseClient(): SupabaseClient | null {
+  return client;
+}
+
+export function isSupabaseConfigured(): boolean {
+  return client !== null;
+}
+
+export async function initSupabase(): Promise<SupabaseClient | null> {
+  if (client) return client;
+  if (initPromise) return initPromise;
+
+  const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
+  initPromise = fetch(`${apiBase}/api/config`, { cache: 'no-store' })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        supabaseUrl?: string;
+        supabaseAnonKey?: string;
+      };
+      const url = data.supabaseUrl?.trim() ?? '';
+      const key = data.supabaseAnonKey?.trim() ?? '';
+      if (!isValidSupabaseConfig(url, key)) return null;
+
+      client = createClient(url, key, {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: true,
+        },
+      });
+      return client;
+    })
+    .catch(() => null);
+
+  return initPromise;
+}
+
 export async function fetchUserProfile(
   userId: string,
 ): Promise<UserProfile | null> {
-  if (!supabase) return null;
-  const { data, error } = await supabase
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+  const { data, error } = await sb
     .from('profiles')
     .select('*')
     .eq('id', userId)
@@ -46,8 +85,9 @@ export async function fetchUserProfile(
 }
 
 export async function fetchWatchlist(userId: string): Promise<WatchlistItem[]> {
-  if (!supabase) return [];
-  const { data, error } = await supabase
+  const sb = getSupabaseClient();
+  if (!sb) return [];
+  const { data, error } = await sb
     .from('watchlists')
     .select('*')
     .eq('user_id', userId)
@@ -66,8 +106,9 @@ export async function addToWatchlist(
   symbol: string,
   assetType: 'crypto' | 'fiat' = 'crypto',
 ): Promise<WatchlistItem | null> {
-  if (!supabase) return null;
-  const { data, error } = await supabase
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+  const { data, error } = await sb
     .from('watchlists')
     .insert({
       user_id: userId,
@@ -84,14 +125,16 @@ export async function addToWatchlist(
 }
 
 export async function removeFromWatchlist(id: string): Promise<boolean> {
-  if (!supabase) return false;
-  const { error } = await supabase.from('watchlists').delete().eq('id', id);
+  const sb = getSupabaseClient();
+  if (!sb) return false;
+  const { error } = await sb.from('watchlists').delete().eq('id', id);
   return !error;
 }
 
 export async function fetchPriceAlerts(userId: string): Promise<PriceAlert[]> {
-  if (!supabase) return [];
-  const { data, error } = await supabase
+  const sb = getSupabaseClient();
+  if (!sb) return [];
+  const { data, error } = await sb
     .from('price_alerts')
     .select('*')
     .eq('user_id', userId)
@@ -115,8 +158,9 @@ export async function createPriceAlert(params: {
   targetPrice: number;
   direction: 'above' | 'below';
 }): Promise<PriceAlert | null> {
-  if (!supabase) return null;
-  const { data, error } = await supabase
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+  const { data, error } = await sb
     .from('price_alerts')
     .insert({
       user_id: params.userId,
@@ -137,16 +181,18 @@ export async function createPriceAlert(params: {
 }
 
 export async function deletePriceAlert(id: string): Promise<boolean> {
-  if (!supabase) return false;
-  const { error } = await supabase.from('price_alerts').delete().eq('id', id);
+  const sb = getSupabaseClient();
+  if (!sb) return false;
+  const { error } = await sb.from('price_alerts').delete().eq('id', id);
   return !error;
 }
 
 export async function fetchSavedReports(
   userId: string,
 ): Promise<SavedReportRow[]> {
-  if (!supabase) return [];
-  const { data, error } = await supabase
+  const sb = getSupabaseClient();
+  if (!sb) return [];
+  const { data, error } = await sb
     .from('saved_reports')
     .select('*')
     .eq('user_id', userId)
@@ -164,8 +210,9 @@ export async function saveDeskReportToCloud(
   userId: string,
   report: DeskReport,
 ): Promise<SavedReportRow | null> {
-  if (!supabase) return null;
-  const { data, error } = await supabase
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+  const { data, error } = await sb
     .from('saved_reports')
     .insert({
       user_id: userId,

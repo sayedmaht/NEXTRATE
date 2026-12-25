@@ -48,6 +48,41 @@ app.use('/api/*', async (c, next) => {
   return middleware(c, next);
 });
 
+function isSafePublicAnonKey(key: string): boolean {
+  if (!key || key.startsWith('sb_secret_')) return false;
+  const parts = key.split('.');
+  if (parts.length === 3) {
+    try {
+      const payloadJson = atob(
+        parts[1].replace(/-/g, '+').replace(/_/g, '/'),
+      );
+      const payload = JSON.parse(payloadJson) as { role?: string };
+      if (payload.role === 'service_role') return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+app.get('/api/config', (c) => {
+  const url = c.env.SUPABASE_URL?.trim() ?? '';
+  const anonKey = c.env.SUPABASE_ANON_KEY?.trim() ?? '';
+  const valid =
+    Boolean(url && anonKey) &&
+    !url.includes('your-project-id') &&
+    isSafePublicAnonKey(anonKey);
+
+  return c.json(
+    {
+      supabaseUrl: valid ? url : '',
+      supabaseAnonKey: valid ? anonKey : '',
+    },
+    200,
+    { 'Cache-Control': 'no-store' },
+  );
+});
+
 app.get('/api/health', (c) => {
   return c.json(
     {
