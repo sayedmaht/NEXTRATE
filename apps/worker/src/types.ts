@@ -1,6 +1,9 @@
 import type { UserProfile } from '@nextrate/shared';
 
 export interface Env {
+  // Static assets binding (apps/web/dist)
+  ASSETS?: Fetcher;
+
   // Public vars from wrangler.toml
   GROQ_DEEP_MODEL: string;
   GROQ_FAST_MODEL: string;

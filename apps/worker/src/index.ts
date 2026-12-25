@@ -83,6 +83,9 @@ app.route('/api/ai', aiChatRoutes);
 app.route('/api/billing', billingRoutes);
 
 app.notFound((c) => {
+  if (!c.req.path.startsWith('/api/') && c.env.ASSETS) {
+    return c.env.ASSETS.fetch(c.req.raw);
+  }
   return c.json({ error: 'Not Found', path: c.req.path }, 404);
 });
 
