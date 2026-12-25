@@ -21,11 +21,16 @@ export function isEmailInAdminList(
 ): boolean {
   if (!email || !adminEmailsEnv) return false;
   const target = email.trim().toLowerCase();
-  const list = adminEmailsEnv
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
+  const cleaned = adminEmailsEnv.replace(/^['"]+|['"]+$/g, '');
+  const list = cleaned
+    .split(/[,;\s]+/)
+    .map((s) => s.replace(/^['"]+|['"]+$/g, '').trim().toLowerCase())
     .filter(Boolean);
   return list.includes(target);
+}
+
+function resolveAdminEmailsEnv(env: Env): string {
+  return [env.ADMIN_EMAILS, env.ADMIN_EMAIL].filter(Boolean).join(',');
 }
 
 export function isProOrAdmin(profile: UserProfile | null): boolean {
@@ -60,11 +65,28 @@ export async function fetchOrCreateProfile(
   env: Env,
   user: AuthUser,
 ): Promise<UserProfile | null> {
-  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return null;
+  const matchedAdminEmail = isEmailInAdminList(
+    user.email,
+    resolveAdminEmailsEnv(env),
+  );
+  const fallbackAdminProfile: UserProfile | null = matchedAdminEmail
+    ? {
+        id: user.id,
+        email: user.email,
+        plan: 'pro',
+        is_admin: true,
+        pro_expires_at: null,
+        daily_ai_scans: 0,
+        last_scan_date: null,
+      }
+    : null;
+
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+    return fallbackAdminProfile;
+  }
 
   const baseUrl = `${env.SUPABASE_URL}/rest/v1/profiles`;
   const headers = supabaseHeaders(env.SUPABASE_SERVICE_ROLE_KEY);
-  const matchedAdminEmail = isEmailInAdminList(user.email, env.ADMIN_EMAILS);
 
   const getRes = await fetch(
     `${baseUrl}?id=eq.${encodeURIComponent(user.id)}&select=*`,
@@ -114,11 +136,16 @@ export async function fetchOrCreateProfile(
     }),
   });
 
-  if (!insertRes.ok) return null;
+  if (!insertRes.ok) return fallbackAdminProfile;
   const inserted = (await insertRes.json()) as unknown[];
-  if (inserted.length === 0) return null;
+  if (inserted.length === 0) return fallbackAdminProfile;
   const parsed = UserProfileSchema.safeParse(inserted[0]);
-  return parsed.success ? parsed.data : null;
+  if (parsed.success) {
+    return matchedAdminEmail
+      ? { ...parsed.data, is_admin: true, plan: 'pro' }
+      : parsed.data;
+  }
+  return fallbackAdminProfile;
 }
 
 export async function consumeQuickScanQuota(
@@ -248,13 +275,27 @@ export const optionalAuth = createMiddleware<{
       if (user) {
         c.set('user', user);
         c.set('accessToken', token);
-        const profile = await fetchOrCreateProfile(c.env, user);
-        c.set('profile', profile);
-        c.set(
-          'isAdmin',
-          Boolean(profile?.is_admin) ||
-            isEmailInAdminList(user.email, c.env.ADMIN_EMAILS),
-        );
+        const rawProfile = await fetchOrCreateProfile(c.env, user);
+        const admin =
+          Boolean(rawProfile?.is_admin) ||
+          isEmailInAdminList(user.email, resolveAdminEmailsEnv(c.env));
+        const normalizedProfile: UserProfile | null = rawProfile
+          ? admin && (!rawProfile.is_admin || rawProfile.plan !== 'pro')
+            ? { ...rawProfile, is_admin: true, plan: 'pro' }
+            : rawProfile
+          : admin
+            ? {
+                id: user.id,
+                email: user.email,
+                plan: 'pro',
+                is_admin: true,
+                pro_expires_at: null,
+                daily_ai_scans: 0,
+                last_scan_date: null,
+              }
+            : null;
+        c.set('profile', normalizedProfile);
+        c.set('isAdmin', admin);
       }
     }
   }
@@ -300,14 +341,28 @@ export const requireAuth = createMiddleware<{
     );
   }
 
-  const profile = await fetchOrCreateProfile(c.env, user);
+  const rawProfile = await fetchOrCreateProfile(c.env, user);
+  const admin =
+    Boolean(rawProfile?.is_admin) ||
+    isEmailInAdminList(user.email, resolveAdminEmailsEnv(c.env));
+  const normalizedProfile: UserProfile | null = rawProfile
+    ? admin && (!rawProfile.is_admin || rawProfile.plan !== 'pro')
+      ? { ...rawProfile, is_admin: true, plan: 'pro' }
+      : rawProfile
+    : admin
+      ? {
+          id: user.id,
+          email: user.email,
+          plan: 'pro',
+          is_admin: true,
+          pro_expires_at: null,
+          daily_ai_scans: 0,
+          last_scan_date: null,
+        }
+      : null;
   c.set('user', user);
-  c.set('profile', profile);
+  c.set('profile', normalizedProfile);
   c.set('accessToken', token);
-  c.set(
-    'isAdmin',
-    Boolean(profile?.is_admin) ||
-      isEmailInAdminList(user.email, c.env.ADMIN_EMAILS),
-  );
+  c.set('isAdmin', admin);
   await next();
 });

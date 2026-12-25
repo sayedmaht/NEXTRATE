@@ -194,6 +194,9 @@ app.get('/api/health', async (c) => {
       timestamp: Date.now(),
       features: {
         groqConfigured: Boolean(c.env.GROQ_API_KEY?.trim()),
+        adminConfigured: Boolean(
+          (c.env.ADMIN_EMAILS || c.env.ADMIN_EMAIL || '').trim(),
+        ),
         supabaseConfigured,
         razorpayConfigured: Boolean(
           c.env.RAZORPAY_KEY_ID?.trim() && c.env.RAZORPAY_KEY_SECRET?.trim(),

@@ -75,6 +75,43 @@ export async function fetchUserProfile(
   userId: string,
   accessToken?: string | null,
 ): Promise<UserProfile | null> {
+  if (accessToken) {
+    const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
+    try {
+      const res = await fetch(`${apiBase}/api/auth/me`, {
+        cache: 'no-store',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (res.ok) {
+        const payload = (await res.json()) as {
+          user?: { email?: string | null };
+          profile?: unknown;
+          isAdmin?: boolean;
+        };
+        const parsed = UserProfileSchema.safeParse(payload.profile);
+        if (parsed.success) {
+          if (payload.isAdmin && (!parsed.data.is_admin || parsed.data.plan !== 'pro')) {
+            return { ...parsed.data, is_admin: true, plan: 'pro' };
+          }
+          return parsed.data;
+        }
+        if (payload.isAdmin) {
+          return {
+            id: userId,
+            email: payload.user?.email ?? null,
+            plan: 'pro',
+            is_admin: true,
+            pro_expires_at: null,
+            daily_ai_scans: 0,
+            last_scan_date: null,
+          };
+        }
+      }
+    } catch {
+      // Fall back to direct Supabase profile read below
+    }
+  }
+
   const sb = getSupabaseClient();
   if (sb) {
     const { data, error } = await sb
@@ -86,23 +123,6 @@ export async function fetchUserProfile(
     if (!error && data) {
       const parsed = UserProfileSchema.safeParse(data);
       if (parsed.success) return parsed.data;
-    }
-  }
-
-  if (accessToken) {
-    const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
-    try {
-      const res = await fetch(`${apiBase}/api/auth/me`, {
-        cache: 'no-store',
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-      if (res.ok) {
-        const payload = (await res.json()) as { profile?: unknown };
-        const parsed = UserProfileSchema.safeParse(payload.profile);
-        if (parsed.success) return parsed.data;
-      }
-    } catch {
-      // Ignore fallback fetch errors
     }
   }
 

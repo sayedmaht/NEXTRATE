@@ -13,6 +13,7 @@ export interface Env {
   // Core Secrets
   GROQ_API_KEY?: string;
   ADMIN_EMAILS?: string;
+  ADMIN_EMAIL?: string;
   SUPABASE_URL?: string;
   SUPABASE_ANON_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;

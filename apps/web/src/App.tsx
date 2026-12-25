@@ -650,7 +650,12 @@ export function App() {
     { id: 'convert', label: 'Converter', icon: ArrowLeftRight },
     { id: 'markets', label: 'Markets', badge: 'LIVE', icon: TrendingUp },
     { id: 'chart-ai', label: 'Chart & AI', icon: CandlestickChart },
-    { id: 'portfolio', label: 'Portfolio', badge: 'PRO', icon: Briefcase },
+    {
+      id: 'portfolio',
+      label: 'Portfolio',
+      badge: isPro ? undefined : 'PRO',
+      icon: Briefcase,
+    },
     { id: 'watchlist', label: 'Watchlist', icon: Bookmark },
   ];
 
@@ -763,7 +768,7 @@ export function App() {
                   <span>Playbook</span>
                 </span>
                 <span className="border border-[#111111] bg-[#FDE047] px-1.5 py-0.5 text-[9px] font-bold text-[#111111]">
-                  8 PRO
+                  {isPro ? '8' : '8 PRO'}
                 </span>
               </button>
             </nav>
