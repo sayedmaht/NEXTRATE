@@ -214,4 +214,5 @@ export const FEATURED_CURRENCIES: CurrencyMeta[] = [
   { code: 'CHF', name: 'Swiss Franc', assetType: 'fiat', symbolChar: 'CHF' },
   { code: 'XAU', name: 'Gold (Troy Oz)', assetType: 'metal', symbolChar: 'Au' },
   { code: 'XAG', name: 'Silver (Troy Oz)', assetType: 'metal', symbolChar: 'Ag' },
+  { code: 'XPT', name: 'Platinum (Troy Oz)', assetType: 'metal', symbolChar: 'Pt' },
 ];

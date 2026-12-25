@@ -7,7 +7,6 @@ import {
 } from '@nextrate/shared';
 import {
   ArrowLeftRight,
-  CandlestickChart,
   Flame,
   TrendingDown,
   TrendingUp,
@@ -164,7 +163,19 @@ export function DashboardPage({
             const up = pct >= 0;
 
             return (
-              <div key={pair.symbol} className="neu-card-hover p-4">
+              <div
+                key={pair.symbol}
+                role="button"
+                tabIndex={0}
+                onClick={() => onOpenPairChart(pair.symbol)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onOpenPairChart(pair.symbol);
+                  }
+                }}
+                className="neu-card-hover group cursor-pointer p-4 text-left"
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <span className="border border-[#1A1A1A] bg-[#FACC15] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#1A1A1A]">
@@ -201,20 +212,19 @@ export function DashboardPage({
                     : 'Connecting…'}
                 </div>
 
-                <div className="mt-3 flex gap-2">
+                <div className="mt-3 flex items-center justify-between border-t border-[#1A1A1A]/15 pt-2.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#52525B] transition-colors group-hover:text-[#3B82F6]">
+                    Chart & AI →
+                  </span>
                   <button
                     type="button"
-                    onClick={() => onOpenPairChart(pair.symbol)}
-                    className="neu-btn flex flex-1 items-center justify-center gap-1 bg-[#3B82F6] py-1.5 text-[11px] font-bold uppercase text-white"
-                  >
-                    <CandlestickChart className="h-3.5 w-3.5" />
-                    <span>Chart & AI</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onConvertPair(pair.base, 'INR')}
-                    className="neu-btn flex items-center justify-center bg-[#FFF8E7] px-2.5 py-1.5 text-[11px] font-bold text-[#1A1A1A]"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onConvertPair(pair.base, 'INR');
+                    }}
+                    className="inline-flex h-7 w-7 items-center justify-center border border-[#1A1A1A]/30 bg-[#FFF8E7] text-[#1A1A1A] transition hover:border-[#1A1A1A] hover:bg-[#FACC15]"
                     title={`Convert ${pair.base} to INR`}
+                    aria-label={`Convert ${pair.base} to INR`}
                   >
                     <ArrowLeftRight className="h-3.5 w-3.5" />
                   </button>
