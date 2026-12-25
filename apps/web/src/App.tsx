@@ -246,18 +246,21 @@ export function App() {
   }, [activeSymbol, fromCode, activeTab]);
 
   // Supabase Auth & Cloud state sync
-  const syncCloudData = useCallback(async (uid: string) => {
-    const [prof, wl, al, rep] = await Promise.all([
-      fetchUserProfile(uid),
-      fetchWatchlist(uid),
-      fetchPriceAlerts(uid),
-      fetchSavedReports(uid),
-    ]);
-    setProfile(prof);
-    setWatchlist(wl);
-    setAlerts(al);
-    setSavedReports(rep);
-  }, []);
+  const syncCloudData = useCallback(
+    async (uid: string, token?: string | null) => {
+      const [prof, wl, al, rep] = await Promise.all([
+        fetchUserProfile(uid, token),
+        fetchWatchlist(uid),
+        fetchPriceAlerts(uid),
+        fetchSavedReports(uid),
+      ]);
+      setProfile(prof);
+      setWatchlist(wl);
+      setAlerts(al);
+      setSavedReports(rep);
+    },
+    [],
+  );
 
   useEffect(() => {
     let active = true;
@@ -274,7 +277,7 @@ export function App() {
         setUserEmail(sess?.user.email ?? null);
         setAccessToken(sess?.access_token ?? null);
         if (sess?.user.id) {
-          void syncCloudData(sess.user.id);
+          void syncCloudData(sess.user.id, sess.access_token);
         }
       });
 
@@ -283,7 +286,7 @@ export function App() {
         setUserEmail(sess?.user.email ?? null);
         setAccessToken(sess?.access_token ?? null);
         if (sess?.user.id) {
-          void syncCloudData(sess.user.id);
+          void syncCloudData(sess.user.id, sess.access_token);
         } else {
           setProfile(null);
           setWatchlist([]);
@@ -393,7 +396,7 @@ export function App() {
         if (!profile) {
           incrementGuestQuickScansToday();
         } else if (userId) {
-          void fetchUserProfile(userId).then(setProfile);
+          void fetchUserProfile(userId, accessToken).then(setProfile);
         }
       }
     } catch (err) {
@@ -540,7 +543,25 @@ export function App() {
           </div>
 
           <div className="space-y-2.5 border-t-[3px] border-[#1A1A1A] bg-[#FFF8E7] p-4">
-            {!isPro && (
+            {isPro ? (
+              <div
+                className={`border-2 border-[#1A1A1A] px-3 py-2 text-center text-xs font-bold uppercase shadow-[3px_3px_0_#1A1A1A] ${
+                  profile?.is_admin
+                    ? 'bg-[#84CC16] text-[#1A1A1A]'
+                    : 'bg-[#FACC15] text-[#1A1A1A]'
+                }`}
+              >
+                <div className="flex items-center justify-center gap-1.5">
+                  <Crown className="h-3.5 w-3.5" />
+                  <span>
+                    {profile?.is_admin ? 'Admin Access' : 'Pro Plan Active'}
+                  </span>
+                </div>
+                <div className="mt-0.5 text-[10px] font-bold text-[#1A1A1A]/75">
+                  Unlimited Deep AI & Alerts
+                </div>
+              </div>
+            ) : (
               <button
                 type="button"
                 onClick={() => setProModalOpen(true)}
@@ -614,7 +635,11 @@ export function App() {
               <ConnectionBadge telemetry={connTelemetry} />
 
               {isPro ? (
-                <span className="inline-flex items-center gap-1 border-2 border-[#1A1A1A] bg-[#FACC15] px-2.5 py-1 text-[10px] font-bold uppercase text-[#1A1A1A]">
+                <span
+                  className={`inline-flex items-center gap-1 border-2 border-[#1A1A1A] px-2.5 py-1 text-[10px] font-bold uppercase text-[#1A1A1A] shadow-[2px_2px_0_#1A1A1A] ${
+                    profile?.is_admin ? 'bg-[#84CC16]' : 'bg-[#FACC15]'
+                  }`}
+                >
                   <Crown className="h-3 w-3" />
                   {profile?.is_admin ? 'ADMIN' : 'PRO'}
                 </span>
@@ -822,7 +847,10 @@ export function App() {
           if (sb) {
             void sb.auth.getSession().then(({ data }) => {
               if (data.session?.user.id) {
-                void syncCloudData(data.session.user.id);
+                void syncCloudData(
+                  data.session.user.id,
+                  data.session.access_token,
+                );
               }
             });
           }
@@ -840,7 +868,7 @@ export function App() {
           setAuthModalOpen(true);
         }}
         onUpgraded={() => {
-          if (userId) void syncCloudData(userId);
+          if (userId) void syncCloudData(userId, accessToken);
         }}
       />
     </div>

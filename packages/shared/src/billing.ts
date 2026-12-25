@@ -14,13 +14,13 @@ export type FeatureKey = z.infer<typeof FeatureKeySchema>;
 
 export const UserProfileSchema = z.object({
   id: z.string().uuid(),
-  email: z.string().email().nullable(),
-  plan: PlanTierSchema,
-  is_admin: z.boolean(),
-  pro_expires_at: z.string().nullable(),
-  daily_ai_scans: z.number().int().nonnegative(),
-  last_scan_date: z.string().nullable(),
-  created_at: z.string().optional(),
+  email: z.string().nullable().default(null),
+  plan: PlanTierSchema.default('free'),
+  is_admin: z.boolean().default(false),
+  pro_expires_at: z.string().nullable().default(null),
+  daily_ai_scans: z.number().int().nonnegative().default(0),
+  last_scan_date: z.string().nullable().default(null),
+  created_at: z.string().nullable().optional(),
 });
 export type UserProfile = z.infer<typeof UserProfileSchema>;
 

@@ -70,18 +70,40 @@ export async function initSupabase(): Promise<SupabaseClient | null> {
 
 export async function fetchUserProfile(
   userId: string,
+  accessToken?: string | null,
 ): Promise<UserProfile | null> {
   const sb = getSupabaseClient();
-  if (!sb) return null;
-  const { data, error } = await sb
-    .from('profiles')
-    .select('*')
-    .eq('id', userId)
-    .maybeSingle();
+  if (sb) {
+    const { data, error } = await sb
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .maybeSingle();
 
-  if (error || !data) return null;
-  const parsed = UserProfileSchema.safeParse(data);
-  return parsed.success ? parsed.data : null;
+    if (!error && data) {
+      const parsed = UserProfileSchema.safeParse(data);
+      if (parsed.success) return parsed.data;
+    }
+  }
+
+  if (accessToken) {
+    const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
+    try {
+      const res = await fetch(`${apiBase}/api/me`, {
+        cache: 'no-store',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (res.ok) {
+        const payload = (await res.json()) as { profile?: unknown };
+        const parsed = UserProfileSchema.safeParse(payload.profile);
+        if (parsed.success) return parsed.data;
+      }
+    } catch {
+      // Ignore fallback fetch errors
+    }
+  }
+
+  return null;
 }
 
 export async function fetchWatchlist(userId: string): Promise<WatchlistItem[]> {

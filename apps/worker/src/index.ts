@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import type { Env, HonoVariables } from './types.js';
+import { requireAuth } from './middleware/auth.js';
 import { marketRoutes } from './routes/market.js';
 import { aiDeskRoutes } from './routes/aiDesk.js';
 import { aiChatRoutes } from './routes/aiChat.js';
@@ -77,6 +78,17 @@ app.get('/api/config', (c) => {
     {
       supabaseUrl: valid ? url : '',
       supabaseAnonKey: valid ? anonKey : '',
+    },
+    200,
+    { 'Cache-Control': 'no-store' },
+  );
+});
+
+app.get('/api/me', requireAuth, (c) => {
+  return c.json(
+    {
+      user: c.get('user'),
+      profile: c.get('profile'),
     },
     200,
     { 'Cache-Control': 'no-store' },
