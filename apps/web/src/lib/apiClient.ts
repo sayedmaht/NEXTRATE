@@ -6,6 +6,7 @@ import {
   KlinesResponseSchema,
   OddsResponseSchema,
   SSEEventSchema,
+  TickersResponseSchema,
   VerifyPaymentResponseSchema,
   type ChatRequest,
   type ChatResponse,
@@ -16,6 +17,7 @@ import {
   type FeatureFlags,
   type KlinesResponse,
   type SSEEvent,
+  type TickersResponse,
   type Timeframe,
   type VerifyPaymentRequest,
   type VerifyPaymentResponse,
@@ -25,6 +27,16 @@ const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 
 function apiUrl(path: string): string {
   return `${API_BASE}${path}`;
+}
+
+export async function fetchMarketTickers(): Promise<TickersResponse> {
+  const res = await fetch(apiUrl('/api/market/tickers'), {
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to load market tickers (${res.status})`);
+  }
+  return TickersResponseSchema.parse(await res.json());
 }
 
 export async function fetchKlines(

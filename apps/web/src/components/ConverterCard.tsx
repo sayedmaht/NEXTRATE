@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { z } from 'zod';
 import { toast } from 'sonner';
-import type { FiatRates, Ticker } from '@nextrate/shared';
+import type {
+  AssetCatalogItem,
+  FiatRates,
+  Ticker,
+} from '@nextrate/shared';
 import {
   ArrowUpDown,
   Copy,
@@ -10,14 +14,13 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
-import {
-  convertUniversalAmount,
-  getAllConvertibleAssets,
-} from '../lib/fiatEngine';
+import { convertUniversalAmount } from '../lib/fiatEngine';
+import { NeoBrutalAssetPicker } from './NeoBrutalAssetPicker';
 
 interface ConverterCardProps {
   tickers: Record<string, Ticker>;
   fiatRates: FiatRates | null;
+  assetCatalog: AssetCatalogItem[];
   fiatRefreshing: boolean;
   onRefreshFiat: () => void;
   fromCode: string;
@@ -62,6 +65,7 @@ function formatConvertedValue(value: number | null): string {
 export function ConverterCard({
   tickers,
   fiatRates,
+  assetCatalog,
   fiatRefreshing,
   onRefreshFiat,
   fromCode,
@@ -75,7 +79,6 @@ export function ConverterCard({
   const [flashDir, setFlashDir] = useState<'up' | 'down' | null>(null);
   const prevOutputRef = useRef<number | null>(null);
 
-  const assets = useMemo(() => getAllConvertibleAssets(), []);
   const amountValid = AmountSchema.safeParse(amountInput);
   const numericAmount = amountValid.success ? Number(amountInput) : 0;
 
@@ -155,13 +158,13 @@ export function ConverterCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <span className="inline-block border-2 border-[#1A1A1A] bg-[#FACC15] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#1A1A1A]">
-            Live Spot Engine
+            {assetCatalog.length}+ Live Assets
           </span>
           <h2 className="font-display mt-1.5 text-xl font-bold uppercase tracking-tight text-[#1A1A1A]">
             💱 Currency Converter
           </h2>
           <p className="text-xs font-medium text-[#52525B]">
-            Crypto ↔ 200+ Fiat Currencies ↔ Gold, Silver & Platinum
+            250+ Live Crypto Coins ↔ 160+ World Fiat ↔ Precious Metals
           </p>
         </div>
 
@@ -200,31 +203,12 @@ export function ConverterCard({
           <span>Live Spot Cross</span>
         </div>
         <div className="mt-2 flex flex-col gap-2.5 sm:flex-row sm:items-center">
-          <select
-            value={fromCode}
-            onChange={(e) => onChangeFrom(e.target.value)}
-            aria-label="From Currency"
-            className="neu-input px-3 py-2 text-sm font-bold"
-          >
-            <optgroup label="🪙 Crypto">
-              {assets
-                .filter((a) => a.kind === 'crypto')
-                .map((a) => (
-                  <option key={a.code} value={a.code}>
-                    {a.code} — {a.name}
-                  </option>
-                ))}
-            </optgroup>
-            <optgroup label="💵 Fiat & Metals">
-              {assets
-                .filter((a) => a.kind !== 'crypto')
-                .map((a) => (
-                  <option key={a.code} value={a.code}>
-                    {a.code} — {a.name}
-                  </option>
-                ))}
-            </optgroup>
-          </select>
+          <NeoBrutalAssetPicker
+            label="From Currency"
+            selectedCode={fromCode}
+            assets={assetCatalog}
+            onSelect={onChangeFrom}
+          />
 
           <input
             type="number"
@@ -298,34 +282,15 @@ export function ConverterCard({
           </div>
         </div>
         <div className="mt-2 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <select
-            value={toCode}
-            onChange={(e) => onChangeTo(e.target.value)}
-            aria-label="To Currency"
-            className="neu-input px-3 py-2 text-sm font-bold"
-          >
-            <optgroup label="💵 Fiat & Metals">
-              {assets
-                .filter((a) => a.kind !== 'crypto')
-                .map((a) => (
-                  <option key={a.code} value={a.code}>
-                    {a.code} — {a.name}
-                  </option>
-                ))}
-            </optgroup>
-            <optgroup label="🪙 Crypto">
-              {assets
-                .filter((a) => a.kind === 'crypto')
-                .map((a) => (
-                  <option key={a.code} value={a.code}>
-                    {a.code} — {a.name}
-                  </option>
-                ))}
-            </optgroup>
-          </select>
+          <NeoBrutalAssetPicker
+            label="To Currency"
+            selectedCode={toCode}
+            assets={assetCatalog}
+            onSelect={onChangeTo}
+          />
 
           <div
-            className={`border-2 border-[#1A1A1A] bg-[#FFFFFF] px-3 py-2 text-right text-2xl font-bold tabular-nums sm:min-w-[210px] sm:text-3xl ${
+            className={`border-2 border-[#1A1A1A] bg-[#FFFFFF] px-3 py-2 text-right text-2xl font-bold tabular-nums sm:min-w-[200px] sm:text-3xl ${
               flashDir === 'up'
                 ? 'animate-tick-up text-[#16A34A]'
                 : flashDir === 'down'

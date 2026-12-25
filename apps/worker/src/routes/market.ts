@@ -5,9 +5,11 @@ import {
   TimeframeSchema,
   type Candle,
   type CrowdOdd,
+  type DynamicTickerItem,
   type Timeframe,
 } from '@nextrate/shared';
 import type { Env, HonoVariables } from '../types.js';
+import { resolveCryptoName } from '../services/cryptoNames.js';
 
 export const marketRoutes = new Hono<{
   Bindings: Env;
@@ -299,6 +301,162 @@ marketRoutes.get('/odds', async (c) => {
   } catch {
     return c.json(
       { asset: baseAsset, odds: [], fetchedAt: Date.now() },
+      200,
+      NO_STORE_HEADERS,
+    );
+  }
+});
+
+interface Binance24hrTickerRaw {
+  symbol: string;
+  lastPrice: string;
+  priceChangePercent: string;
+  highPrice: string;
+  lowPrice: string;
+  volume: string;
+  quoteVolume: string;
+}
+
+const EXCLUDED_LEVERAGED_SUFFIXES = ['UPUSDT', 'DOWNUSDT', 'BULLUSDT', 'BEARUSDT'];
+const TICKERS_CACHE_KEY = 'https://cache.nextrate.internal/v2/market-tickers-250';
+
+marketRoutes.get('/tickers', async (c) => {
+  const cache = (caches as unknown as { default?: Cache }).default;
+  const cacheReq = new Request(TICKERS_CACHE_KEY, { method: 'GET' });
+
+  if (cache) {
+    const cached = await cache.match(cacheReq);
+    if (cached) {
+      const payload = await cached.text();
+      return new Response(payload, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          ...NO_STORE_HEADERS,
+        },
+      });
+    }
+  }
+
+  try {
+    const res = await fetch(
+      'https://data-api.binance.vision/api/v3/ticker/24hr',
+      {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(7000),
+      },
+    );
+
+    if (!res.ok) {
+      throw new Error(`BINANCE_TICKERS_${res.status}`);
+    }
+
+    const raw = (await res.json()) as Binance24hrTickerRaw[];
+    if (!Array.isArray(raw)) {
+      throw new Error('BINANCE_TICKERS_INVALID');
+    }
+
+    const filtered: DynamicTickerItem[] = [];
+    for (const row of raw) {
+      const sym = row.symbol;
+      if (!sym || !sym.endsWith('USDT')) continue;
+      if (EXCLUDED_LEVERAGED_SUFFIXES.some((suf) => sym.endsWith(suf))) {
+        continue;
+      }
+
+      const priceUsd = Number(row.lastPrice);
+      const quoteVolume24h = Number(row.quoteVolume);
+      if (!Number.isFinite(priceUsd) || priceUsd <= 0) continue;
+      if (!Number.isFinite(quoteVolume24h) || quoteVolume24h <= 0) continue;
+
+      const code = sym.slice(0, -4);
+      if (!code) continue;
+
+      filtered.push({
+        symbol: sym,
+        code,
+        name: resolveCryptoName(code),
+        priceUsd,
+        change24hPercent: Number(row.priceChangePercent) || 0,
+        high24h: Number(row.highPrice) || priceUsd,
+        low24h: Number(row.lowPrice) || priceUsd,
+        volume24h: Number(row.volume) || 0,
+        quoteVolume24h,
+      });
+    }
+
+    filtered.sort((a, b) => b.quoteVolume24h - a.quoteVolume24h);
+    const top250 = filtered.slice(0, 250);
+
+    const payload = {
+      source: 'binance' as const,
+      count: top250.length,
+      fetchedAt: Date.now(),
+      tickers: top250,
+    };
+
+    if (cache && top250.length > 0) {
+      await cache.put(
+        cacheReq,
+        new Response(JSON.stringify(payload), {
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'public, max-age=10',
+          },
+        }),
+      );
+    }
+
+    return c.json(payload, 200, NO_STORE_HEADERS);
+  } catch {
+    // Fallback to Coinbase spot prices for major pairs if Binance Vision is unreachable
+    const fallbackItems: DynamicTickerItem[] = [];
+    await Promise.allSettled(
+      DEFAULT_CRYPTO_PAIRS.filter((p) => p.coinbaseProductId).map(async (p) => {
+        const res = await fetch(
+          `https://api.exchange.coinbase.com/products/${encodeURIComponent(p.coinbaseProductId!)}/stats`,
+          {
+            headers: {
+              Accept: 'application/json',
+              'User-Agent': 'NextRateAI/2.0',
+            },
+            signal: AbortSignal.timeout(4000),
+          },
+        );
+        if (!res.ok) return;
+        const stats = (await res.json()) as {
+          open?: string;
+          high?: string;
+          low?: string;
+          last?: string;
+          volume?: string;
+        };
+        const last = Number(stats.last);
+        const open = Number(stats.open);
+        if (!Number.isFinite(last) || last <= 0) return;
+        const pct = open > 0 ? ((last - open) / open) * 100 : 0;
+        const vol = Number(stats.volume) || 0;
+        fallbackItems.push({
+          symbol: p.symbol,
+          code: p.base,
+          name: p.name,
+          priceUsd: last,
+          change24hPercent: pct,
+          high24h: Number(stats.high) || last,
+          low24h: Number(stats.low) || last,
+          volume24h: vol,
+          quoteVolume24h: vol * last,
+        });
+      }),
+    );
+
+    return c.json(
+      {
+        source: fallbackItems.length > 0 ? ('coinbase' as const) : ('fallback' as const),
+        count: fallbackItems.length,
+        fetchedAt: Date.now(),
+        tickers: fallbackItems,
+      },
       200,
       NO_STORE_HEADERS,
     );

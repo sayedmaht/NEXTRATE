@@ -1,4 +1,9 @@
-import type { CrowdOdd, FiatRates, Ticker } from '@nextrate/shared';
+import type {
+  AssetCatalogItem,
+  CrowdOdd,
+  FiatRates,
+  Ticker,
+} from '@nextrate/shared';
 import { ConverterCard } from '../components/ConverterCard';
 import { CrowdOddsCard } from '../components/CrowdOddsCard';
 import { convertUniversalAmount } from '../lib/fiatEngine';
@@ -7,6 +12,7 @@ import { Globe2 } from 'lucide-react';
 interface ConvertPageProps {
   tickers: Record<string, Ticker>;
   fiatRates: FiatRates | null;
+  assetCatalog: AssetCatalogItem[];
   fiatRefreshing: boolean;
   onRefreshFiat: () => void;
   fromCode: string;
@@ -30,6 +36,7 @@ const BENCHMARKS: Array<{ from: string; to: string; label: string }> = [
 export function ConvertPage({
   tickers,
   fiatRates,
+  assetCatalog,
   fiatRefreshing,
   onRefreshFiat,
   fromCode,
@@ -46,6 +53,7 @@ export function ConvertPage({
         <ConverterCard
           tickers={tickers}
           fiatRates={fiatRates}
+          assetCatalog={assetCatalog}
           fiatRefreshing={fiatRefreshing}
           onRefreshFiat={onRefreshFiat}
           fromCode={fromCode}

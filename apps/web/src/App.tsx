@@ -16,6 +16,7 @@ import {
   type CrowdOdd,
   type DeskMode,
   type DeskReport,
+  type DynamicTickerItem,
   type FeatureFlags,
   type FiatRates,
   type PriceAlert,
@@ -47,6 +48,7 @@ import type { ThemeMode } from './components/SecuritySettingsModal';
 import {
   fetchCrowdOdds,
   fetchKlines,
+  fetchMarketTickers,
   fetchRuntimeFlags,
   streamAiDesk,
 } from './lib/apiClient';
@@ -55,7 +57,11 @@ import {
   hasProOrAdminAccess,
   incrementGuestQuickScansToday,
 } from './lib/entitlements';
-import { convertUniversalAmount, fetchFiatRates } from './lib/fiatEngine';
+import {
+  buildAssetCatalog,
+  convertUniversalAmount,
+  fetchFiatRates,
+} from './lib/fiatEngine';
 import { computeQuantTelemetry } from './lib/quantEngine';
 import {
   addToWatchlist,
@@ -182,6 +188,7 @@ export function App() {
 
   // Live market state
   const [tickers, setTickers] = useState<Record<string, Ticker>>({});
+  const [cryptoCatalog, setCryptoCatalog] = useState<DynamicTickerItem[]>([]);
   const [connTelemetry, setConnTelemetry] = useState<ConnectionTelemetry>(
     marketStream.getTelemetry(),
   );
@@ -267,7 +274,7 @@ export function App() {
     };
   }, []);
 
-  // Fiat engine loader
+  // Fiat engine loader + dynamic 250+ crypto tickers loader
   const refreshFiat = useCallback(async () => {
     setFiatRefreshing(true);
     try {
@@ -280,11 +287,31 @@ export function App() {
     }
   }, []);
 
+  const refreshMarketCatalog = useCallback(async () => {
+    try {
+      const res = await fetchMarketTickers();
+      setCryptoCatalog(res.tickers);
+      marketStream.seedTickers(res.tickers);
+    } catch {
+      // Fallback gracefully to WS + starter pairs
+    }
+  }, []);
+
   useEffect(() => {
     void refreshFiat();
-    const timer = setInterval(() => void refreshFiat(), 180_000);
-    return () => clearInterval(timer);
-  }, [refreshFiat]);
+    void refreshMarketCatalog();
+    const fiatTimer = setInterval(() => void refreshFiat(), 180_000);
+    const catalogTimer = setInterval(() => void refreshMarketCatalog(), 60_000);
+    return () => {
+      clearInterval(fiatTimer);
+      clearInterval(catalogTimer);
+    };
+  }, [refreshFiat, refreshMarketCatalog]);
+
+  const assetCatalog = useMemo(
+    () => buildAssetCatalog({ tickers, cryptoCatalog, fiatRates }),
+    [tickers, cryptoCatalog, fiatRates],
+  );
 
   // Candles loader + live candle subscription
   useEffect(() => {
@@ -931,6 +958,7 @@ export function App() {
                 <ConvertPage
                   tickers={tickers}
                   fiatRates={fiatRates}
+                  assetCatalog={assetCatalog}
                   fiatRefreshing={fiatRefreshing}
                   onRefreshFiat={() => void refreshFiat()}
                   fromCode={fromCode}
@@ -947,6 +975,7 @@ export function App() {
                 <MarketsPage
                   tickers={tickers}
                   fiatRates={fiatRates}
+                  assetCatalog={assetCatalog}
                   activeSymbol={activeSymbol}
                   watchlist={watchlist}
                   onSelectPairForChart={(sym) => {
@@ -965,6 +994,7 @@ export function App() {
               {activeTab === 'chart-ai' && (
                 <ChartAiPage
                   symbol={activeSymbol}
+                  cryptoCatalog={cryptoCatalog}
                   timeframe={timeframe}
                   candles={candles}
                   latestCandle={latestCandle}

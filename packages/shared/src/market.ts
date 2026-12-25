@@ -2,6 +2,41 @@ import { z } from 'zod';
 
 export const AssetTypeSchema = z.enum(['crypto', 'fiat', 'metal']);
 export type AssetType = z.infer<typeof AssetTypeSchema>;
+export type AssetCategory = AssetType;
+
+export const AssetCatalogItemSchema = z.object({
+  code: z.string().min(1),
+  name: z.string().min(1),
+  category: AssetTypeSchema,
+  symbolChar: z.string(),
+  countryFlag: z.string().optional(),
+  priceUsd: z.number().nullable(),
+  change24h: z.number().nullable(),
+  volume24h: z.number().optional(),
+  keywords: z.string(),
+});
+export type AssetCatalogItem = z.infer<typeof AssetCatalogItemSchema>;
+
+export const DynamicTickerItemSchema = z.object({
+  symbol: z.string(),
+  code: z.string(),
+  name: z.string(),
+  priceUsd: z.number().positive(),
+  change24hPercent: z.number(),
+  high24h: z.number().nonnegative(),
+  low24h: z.number().nonnegative(),
+  volume24h: z.number().nonnegative(),
+  quoteVolume24h: z.number().nonnegative(),
+});
+export type DynamicTickerItem = z.infer<typeof DynamicTickerItemSchema>;
+
+export const TickersResponseSchema = z.object({
+  source: z.enum(['binance', 'coinbase', 'fallback']),
+  count: z.number().int().nonnegative(),
+  fetchedAt: z.number().int(),
+  tickers: z.array(DynamicTickerItemSchema),
+});
+export type TickersResponse = z.infer<typeof TickersResponseSchema>;
 
 export const TimeframeSchema = z.enum(['1m', '5m', '15m', '1h', '4h', '1d']);
 export type Timeframe = z.infer<typeof TimeframeSchema>;
@@ -50,6 +85,7 @@ export const FiatRatesSchema = z.object({
   base: z.string(),
   date: z.string(),
   rates: z.record(z.string(), z.number().positive()),
+  names: z.record(z.string(), z.string()).optional(),
   source: z.enum(['jsdelivr', 'pages.dev']),
   fetchedAt: z.number().int(),
 });

@@ -1,6 +1,7 @@
 import {
   DEFAULT_CRYPTO_PAIRS,
   type Candle,
+  type DynamicTickerItem,
   type Ticker,
   type Timeframe,
 } from '@nextrate/shared';
@@ -68,6 +69,9 @@ const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
   '1d': 86400,
 };
 
+const EXCLUDED_LEVERAGED_SUFFIXES = ['UPUSDT', 'DOWNUSDT', 'BULLUSDT', 'BEARUSDT'];
+const TICKER_FLUSH_INTERVAL_MS = 250;
+
 export class MarketStreamManager {
   private ws: WebSocket | null = null;
   private tickers: Record<string, Ticker> = {};
@@ -82,13 +86,13 @@ export class MarketStreamManager {
   private consecutiveBinanceFailures = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private watchdogTimer: ReturnType<typeof setInterval> | null = null;
+  private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  private dirtyTickers = false;
   private disposed = false;
 
   private tickerListeners = new Set<TickerListener>();
   private candleListeners = new Set<CandleListener>();
   private telemetryListeners = new Set<TelemetryListener>();
-
-  // Track latest candle per symbol+interval for Coinbase failover synthetic candle updates
   private lastCandles = new Map<string, Candle>();
 
   start(): void {
@@ -101,8 +105,10 @@ export class MarketStreamManager {
     this.disposed = true;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     if (this.watchdogTimer) clearInterval(this.watchdogTimer);
+    if (this.flushTimer) clearTimeout(this.flushTimer);
     this.reconnectTimer = null;
     this.watchdogTimer = null;
+    this.flushTimer = null;
     if (this.ws) {
       this.ws.onopen = null;
       this.ws.onmessage = null;
@@ -111,6 +117,31 @@ export class MarketStreamManager {
       this.ws.close();
       this.ws = null;
     }
+  }
+
+  seedTickers(items: DynamicTickerItem[]): void {
+    const now = Date.now();
+    for (const item of items) {
+      if (!this.tickers[item.symbol]) {
+        const open =
+          item.change24hPercent > -99
+            ? item.priceUsd / (1 + item.change24hPercent / 100)
+            : item.priceUsd;
+        this.tickers[item.symbol] = {
+          symbol: item.symbol,
+          price: item.priceUsd,
+          change24h: item.priceUsd - open,
+          changePercent24h: item.change24hPercent,
+          high24h: item.high24h,
+          low24h: item.low24h,
+          volume24h: item.volume24h,
+          quoteVolume24h: item.quoteVolume24h,
+          source: 'rest',
+          updatedAt: now,
+        };
+      }
+    }
+    this.emitTickersNow();
   }
 
   setChartSubscription(symbol: string, interval: Timeframe): void {
@@ -160,9 +191,21 @@ export class MarketStreamManager {
     return () => this.telemetryListeners.delete(listener);
   }
 
-  private emitTickers(): void {
+  private emitTickersNow(): void {
+    this.dirtyTickers = false;
     const snap = this.getTickersSnapshot();
     for (const fn of this.tickerListeners) fn(snap);
+  }
+
+  private scheduleTickerFlush(): void {
+    this.dirtyTickers = true;
+    if (this.flushTimer) return;
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null;
+      if (this.dirtyTickers && !this.disposed) {
+        this.emitTickersNow();
+      }
+    }, TICKER_FLUSH_INTERVAL_MS);
   }
 
   private emitTelemetry(): void {
@@ -227,7 +270,6 @@ export class MarketStreamManager {
         this.state = 'reconnecting';
       }
     } else {
-      // Periodically retry primary Binance after Coinbase disconnects
       if (this.reconnectAttempts % 4 === 0) {
         this.provider = 'binance';
       }
@@ -235,7 +277,10 @@ export class MarketStreamManager {
     }
 
     this.emitTelemetry();
-    const delay = Math.min(15000, 1000 * Math.pow(2, Math.min(this.reconnectAttempts - 1, 4)));
+    const delay = Math.min(
+      15000,
+      1000 * Math.pow(2, Math.min(this.reconnectAttempts - 1, 4)),
+    );
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.connect();
@@ -253,13 +298,38 @@ export class MarketStreamManager {
     }
   }
 
+  private ingestMiniTicker(d: BinanceMiniTickerData, now: number): void {
+    if (
+      !d.s ||
+      !d.s.endsWith('USDT') ||
+      EXCLUDED_LEVERAGED_SUFFIXES.some((suf) => d.s.endsWith(suf))
+    ) {
+      return;
+    }
+    const price = Number(d.c);
+    const open = Number(d.o);
+    if (!Number.isFinite(price) || price <= 0) return;
+
+    const change24h = open > 0 ? price - open : 0;
+    const changePercent24h = open > 0 ? (change24h / open) * 100 : 0;
+
+    this.tickers[d.s] = {
+      symbol: d.s,
+      price,
+      change24h,
+      changePercent24h,
+      high24h: Number(d.h) || price,
+      low24h: Number(d.l) || price,
+      volume24h: Number(d.v) || 0,
+      quoteVolume24h: Number(d.q) || 0,
+      source: 'binance',
+      updatedAt: now,
+    };
+  }
+
   private connectBinance(): void {
-    const tickerStreams = DEFAULT_CRYPTO_PAIRS.map(
-      (p) => `${(p.wsSymbol ?? p.symbol.toLowerCase())}@miniTicker`,
-    );
-    const activeStream = `${this.activeSymbol.toLowerCase()}@kline_${this.activeInterval}`;
-    const streams = Array.from(new Set([...tickerStreams, activeStream])).join('/');
-    const url = `wss://data-stream.binance.vision/stream?streams=${streams}`;
+    const activeKlineStream = `${this.activeSymbol.toLowerCase()}@kline_${this.activeInterval}`;
+    const url = `wss://data-stream.binance.vision/stream?streams=!miniTicker@arr/${activeKlineStream}`;
 
     try {
       const ws = new WebSocket(url);
@@ -289,28 +359,12 @@ export class MarketStreamManager {
           };
           if (!msg.stream || !msg.data) return;
 
-          if (msg.stream.endsWith('@miniTicker')) {
-            const d = msg.data as BinanceMiniTickerData;
-            const price = Number(d.c);
-            const open = Number(d.o);
-            if (!Number.isFinite(price) || price <= 0) return;
-
-            const change24h = open > 0 ? price - open : 0;
-            const changePercent24h = open > 0 ? (change24h / open) * 100 : 0;
-
-            this.tickers[d.s] = {
-              symbol: d.s,
-              price,
-              change24h,
-              changePercent24h,
-              high24h: Number(d.h) || price,
-              low24h: Number(d.l) || price,
-              volume24h: Number(d.v) || 0,
-              quoteVolume24h: Number(d.q) || 0,
-              source: 'binance',
-              updatedAt: now,
-            };
-            this.emitTickers();
+          if (msg.stream === '!miniTicker@arr' && Array.isArray(msg.data)) {
+            const arr = msg.data as BinanceMiniTickerData[];
+            for (const d of arr) {
+              this.ingestMiniTicker(d, now);
+            }
+            this.scheduleTickerFlush();
           } else if (msg.stream.includes('@kline_')) {
             const payload = msg.data as BinanceKlinePayload;
             const k = payload.k;
@@ -400,7 +454,7 @@ export class MarketStreamManager {
             source: 'coinbase',
             updatedAt: now,
           };
-          this.emitTickers();
+          this.scheduleTickerFlush();
 
           if (binanceSymbol === this.activeSymbol) {
             const bucketSec = TIMEFRAME_SECONDS[this.activeInterval];

@@ -4,6 +4,7 @@ import {
   type CrowdOdd,
   type DeskMode,
   type DeskReport,
+  type DynamicTickerItem,
   type QuantTelemetry,
   type Ticker,
   type Timeframe,
@@ -20,6 +21,7 @@ import { QuantStrip } from '../components/QuantStrip';
 
 interface ChartAiPageProps {
   symbol: string;
+  cryptoCatalog: DynamicTickerItem[];
   timeframe: Timeframe;
   candles: Candle[];
   latestCandle: Candle | null;
@@ -44,6 +46,7 @@ interface ChartAiPageProps {
 
 export function ChartAiPage({
   symbol,
+  cryptoCatalog,
   timeframe,
   candles,
   latestCandle,
@@ -68,6 +71,10 @@ export function ChartAiPage({
   const pairMeta =
     DEFAULT_CRYPTO_PAIRS.find((p) => p.symbol === symbol) ??
     DEFAULT_CRYPTO_PAIRS[0];
+  const dynamicMatch = cryptoCatalog.find((c) => c.symbol === symbol);
+  const displayBase = dynamicMatch?.code ?? symbol.replace(/USDT$/, '');
+  const displayDecimals =
+    ticker && ticker.price < 1 ? 5 : pairMeta.decimals;
   const pct = ticker?.changePercent24h ?? 0;
   const up = pct >= 0;
 
@@ -79,21 +86,27 @@ export function ChartAiPage({
             value={symbol}
             onChange={(e) => onSymbolChange(e.target.value)}
             aria-label="Select Trading Pair"
-            className="neu-input px-3 py-2 text-sm font-bold"
+            className="neu-input max-w-[260px] px-3 py-2 text-sm font-bold"
           >
-            {DEFAULT_CRYPTO_PAIRS.map((p) => (
-              <option key={p.symbol} value={p.symbol}>
-                {p.base}/{p.quote} — {p.name}
-              </option>
-            ))}
+            {cryptoCatalog.length > 0
+              ? cryptoCatalog.map((c) => (
+                  <option key={c.symbol} value={c.symbol}>
+                    {c.code}/USDT — {c.name}
+                  </option>
+                ))
+              : DEFAULT_CRYPTO_PAIRS.map((p) => (
+                  <option key={p.symbol} value={p.symbol}>
+                    {p.base}/{p.quote} — {p.name}
+                  </option>
+                ))}
           </select>
 
           <div className="tabular-nums">
             <div className="text-xl font-bold text-[#1A1A1A] sm:text-2xl">
               {ticker
                 ? `$${ticker.price.toLocaleString('en-US', {
-                    minimumFractionDigits: pairMeta.decimals,
-                    maximumFractionDigits: pairMeta.decimals,
+                    minimumFractionDigits: displayDecimals,
+                    maximumFractionDigits: displayDecimals,
                   })}`
                 : telemetry?.price
                   ? `$${telemetry.price.toLocaleString('en-US')}`
@@ -153,7 +166,7 @@ export function ChartAiPage({
           />
 
           <CrowdOddsCard
-            asset={pairMeta.base}
+            asset={displayBase}
             odds={odds}
             loading={oddsLoading}
           />
