@@ -1,4 +1,4 @@
--- NextRate AI v2.0 — Supabase PostgreSQL Schema & Strict RLS
+-- NextRate AI v2.0 — Hardened Supabase PostgreSQL Schema, Indexes, Flags & Strict RLS
 -- Run this in Supabase SQL Editor.
 
 create extension if not exists "pgcrypto";
@@ -63,11 +63,56 @@ create table if not exists public.subscriptions (
   created_at timestamptz not null default now()
 );
 
--- Indexes
-create index if not exists idx_watchlists_user_sort on public.watchlists (user_id, sort_order, created_at);
-create index if not exists idx_price_alerts_user_active on public.price_alerts (user_id, is_active, created_at desc);
-create index if not exists idx_saved_reports_user_created on public.saved_reports (user_id, created_at desc);
-create index if not exists idx_subscriptions_user_created on public.subscriptions (user_id, created_at desc);
+-- 6. Runtime Feature Flags (1-Click Kill-Switch)
+create table if not exists public.feature_flags (
+  key text primary key,
+  enabled boolean not null default true,
+  description text,
+  updated_at timestamptz not null default now()
+);
+
+insert into public.feature_flags (key, enabled, description)
+values
+  ('ai_deep_desk', true, 'Enable Pro/Admin 4-Agent Deep Desk (gpt-oss-120b)'),
+  ('ai_copilot_chat', true, 'Enable telemetry-grounded AI Copilot chat'),
+  ('crowd_odds_widget', true, 'Enable Polymarket Crowd Odds Pulse widget'),
+  ('razorpay_billing', true, 'Enable Razorpay Pro checkout & upgrades'),
+  ('maintenance_banner', false, 'Show global maintenance notice banner')
+on conflict (key) do nothing;
+
+-- 7. Sanitized Runtime Error Logs
+create table if not exists public.error_logs (
+  id uuid primary key default gen_random_uuid(),
+  source text not null default 'web' check (source in ('web', 'worker')),
+  route text not null default '/',
+  app_version text not null default '2.0.0',
+  message text not null,
+  stack text,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+-- Explicit B-tree & Composite Indexes (Zero full-table scans)
+create index if not exists idx_watchlists_user_order
+  on public.watchlists (user_id, sort_order);
+
+create index if not exists idx_price_alerts_user_active
+  on public.price_alerts (user_id, is_active);
+
+create index if not exists idx_saved_reports_user_recent
+  on public.saved_reports (user_id, created_at desc);
+
+create index if not exists idx_subscriptions_user_status
+  on public.subscriptions (user_id, status);
+
+create unique index if not exists idx_subscriptions_razorpay_order_id
+  on public.subscriptions (razorpay_order_id);
+
+create index if not exists idx_profiles_plan_admin
+  on public.profiles (plan, is_admin);
+
+create index if not exists idx_error_logs_created_at
+  on public.error_logs (created_at desc);
 
 -- Auto-create profile row on user signup
 create or replace function public.handle_new_user()
@@ -113,12 +158,14 @@ create trigger trg_prevent_profile_escalation
   before update on public.profiles
   for each row execute procedure public.prevent_profile_privilege_escalation();
 
--- Enable Row-Level Security on every table
+-- Enable Row-Level Security on ALL 7 tables
 alter table public.profiles enable row level security;
 alter table public.watchlists enable row level security;
 alter table public.price_alerts enable row level security;
 alter table public.saved_reports enable row level security;
 alter table public.subscriptions enable row level security;
+alter table public.feature_flags enable row level security;
+alter table public.error_logs enable row level security;
 
 -- Profiles RLS
 drop policy if exists "Users can view own profile" on public.profiles;
@@ -158,3 +205,20 @@ drop policy if exists "Users can view own subscriptions" on public.subscriptions
 create policy "Users can view own subscriptions"
   on public.subscriptions for select
   using (auth.uid() = user_id);
+
+-- Feature Flags RLS (public read; writes strictly via Worker service_role)
+drop policy if exists "Public can read feature flags" on public.feature_flags;
+create policy "Public can read feature flags"
+  on public.feature_flags for select
+  using (true);
+
+-- Error Logs RLS (admins can read; writes strictly via Worker service_role)
+drop policy if exists "Admins can view error logs" on public.error_logs;
+create policy "Admins can view error logs"
+  on public.error_logs for select
+  using (
+    exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid() and p.is_admin = true
+    )
+  );

@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { z } from 'zod';
+import { toast } from 'sonner';
 import type { FiatRates, Ticker } from '@nextrate/shared';
-import { ArrowUpDown, RefreshCw, Sparkles, Zap } from 'lucide-react';
+import {
+  ArrowUpDown,
+  Copy,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Zap,
+} from 'lucide-react';
 import {
   convertUniversalAmount,
   getAllConvertibleAssets,
@@ -19,6 +28,15 @@ interface ConverterCardProps {
 }
 
 const QUICK_AMOUNTS = [1, 10, 100, 1000];
+
+const AmountSchema = z
+  .string()
+  .trim()
+  .refine((val) => {
+    if (val === '') return false;
+    const n = Number(val);
+    return Number.isFinite(n) && n >= 0 && n <= 1_000_000_000;
+  }, 'Enter a valid non-negative amount');
 
 function formatConvertedValue(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return '—';
@@ -53,16 +71,18 @@ export function ConverterCard({
   onOpenCopilot,
 }: ConverterCardProps) {
   const [amountInput, setAmountInput] = useState('1');
+  const [amountError, setAmountError] = useState<string | null>(null);
   const [flashDir, setFlashDir] = useState<'up' | 'down' | null>(null);
   const prevOutputRef = useRef<number | null>(null);
 
   const assets = useMemo(() => getAllConvertibleAssets(), []);
-  const numericAmount = Number(amountInput);
+  const amountValid = AmountSchema.safeParse(amountInput);
+  const numericAmount = amountValid.success ? Number(amountInput) : 0;
 
   const { output, unitRate } = useMemo(
     () =>
       convertUniversalAmount({
-        amount: Number.isFinite(numericAmount) ? numericAmount : 0,
+        amount: numericAmount,
         fromCode,
         toCode,
         tickers,
@@ -87,10 +107,47 @@ export function ConverterCard({
     return () => clearTimeout(timer);
   }, [output]);
 
+  const handleAmountChange = (val: string) => {
+    setAmountInput(val);
+    const res = AmountSchema.safeParse(val);
+    setAmountError(res.success ? null : res.error.issues[0]?.message ?? null);
+  };
+
   const handleSwap = () => {
     const prevFrom = fromCode;
     onChangeFrom(toCode);
     onChangeTo(prevFrom);
+  };
+
+  const handleCopyRate = async () => {
+    if (output === null) return;
+    const text = `${amountInput} ${fromCode} = ${formatConvertedValue(output)} ${toCode}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`Copied: ${text}`);
+    } catch {
+      toast.error('Clipboard unavailable');
+    }
+  };
+
+  const handleResetPair = () => {
+    const prev = { fromCode, toCode, amountInput };
+    onChangeFrom('BTC');
+    onChangeTo('INR');
+    setAmountInput('1');
+    setAmountError(null);
+
+    toast('Converter reset to BTC → INR', {
+      duration: 5000,
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          onChangeFrom(prev.fromCode);
+          onChangeTo(prev.toCode);
+          setAmountInput(prev.amountInput);
+        },
+      },
+    });
   };
 
   return (
@@ -104,7 +161,7 @@ export function ConverterCard({
             💱 Currency Converter
           </h2>
           <p className="text-xs font-medium text-[#52525B]">
-            Crypto ↔ 200+ Fiat Currencies ↔ Gold & Silver
+            Crypto ↔ 200+ Fiat Currencies ↔ Gold, Silver & Platinum
           </p>
         </div>
 
@@ -114,6 +171,14 @@ export function ConverterCard({
               FX: {fiatRates.source} • {fiatRates.date}
             </span>
           )}
+          <button
+            type="button"
+            onClick={handleResetPair}
+            title="Reset converter pair"
+            className="neu-btn bg-[#FFFFFF] p-2 text-[#1A1A1A]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </button>
           <button
             type="button"
             onClick={onRefreshFiat}
@@ -166,11 +231,18 @@ export function ConverterCard({
             min="0"
             step="any"
             value={amountInput}
-            onChange={(e) => setAmountInput(e.target.value)}
+            onChange={(e) => handleAmountChange(e.target.value)}
             aria-label="Amount"
-            className="neu-input w-full px-3 py-2 text-right text-2xl font-bold tabular-nums"
+            className={`neu-input w-full px-3 py-2 text-right text-2xl font-bold tabular-nums ${
+              amountError ? 'border-[#DC2626]' : ''
+            }`}
           />
         </div>
+        {amountError && (
+          <p className="mt-1.5 text-right text-[11px] font-bold text-[#DC2626]">
+            {amountError}
+          </p>
+        )}
       </div>
 
       {/* Swap + Quick Chips */}
@@ -180,7 +252,7 @@ export function ConverterCard({
             <button
               key={chip}
               type="button"
-              onClick={() => setAmountInput(String(chip))}
+              onClick={() => handleAmountChange(String(chip))}
               className={`neu-btn px-3 py-1 text-xs font-bold tabular-nums ${
                 amountInput === String(chip)
                   ? 'bg-[#3B82F6] text-white'
@@ -205,13 +277,25 @@ export function ConverterCard({
 
       {/* To box */}
       <div className="border-2 border-[#1A1A1A] bg-[#FEF3C7] p-3.5 shadow-[3px_3px_0_#1A1A1A]">
-        <div className="flex items-center justify-between text-[11px] font-bold uppercase text-[#52525B]">
+        <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase text-[#52525B]">
           <span>To (Live Output)</span>
-          {unitRate !== null && (
-            <span className="tabular-nums text-[#1A1A1A]">
-              1 {fromCode} = {formatConvertedValue(unitRate)} {toCode}
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            {unitRate !== null && (
+              <span className="tabular-nums text-[#1A1A1A]">
+                1 {fromCode} = {formatConvertedValue(unitRate)} {toCode}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleCopyRate()}
+              disabled={output === null}
+              title="Copy converted value"
+              className="inline-flex items-center gap-1 border border-[#1A1A1A] bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-bold text-[#1A1A1A] hover:bg-[#FACC15] disabled:opacity-40"
+            >
+              <Copy className="h-3 w-3" />
+              <span>Copy</span>
+            </button>
+          </div>
         </div>
         <div className="mt-2 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <select

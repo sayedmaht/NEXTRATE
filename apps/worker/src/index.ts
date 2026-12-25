@@ -2,15 +2,20 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import type { Env, HonoVariables } from './types.js';
 import { requireAuth } from './middleware/auth.js';
-import { marketRoutes } from './routes/market.js';
-import { aiDeskRoutes } from './routes/aiDesk.js';
+import { adminRoutes } from './routes/admin.js';
 import { aiChatRoutes } from './routes/aiChat.js';
+import { aiDeskRoutes } from './routes/aiDesk.js';
 import { billingRoutes } from './routes/billing.js';
+import { marketRoutes } from './routes/market.js';
+import { telemetryRoutes } from './routes/telemetry.js';
+import { persistErrorLog } from './services/errorLogger.js';
 
 const app = new Hono<{
   Bindings: Env;
   Variables: HonoVariables;
 }>();
+
+const BOOT_TIME = Date.now();
 
 // Security headers across all responses
 app.use('*', async (c, next) => {
@@ -49,6 +54,23 @@ app.use('/api/*', async (c, next) => {
   return middleware(c, next);
 });
 
+// Global error handler — logs sanitized exception without leaking internals
+app.onError((err, c) => {
+  c.executionCtx.waitUntil(
+    persistErrorLog(c.env, {
+      source: 'worker',
+      route: c.req.path,
+      appVersion: '2.0.0',
+      message: err.message || 'Unhandled Worker exception',
+      stack: err.stack,
+    }),
+  );
+  return c.json(
+    { error: 'Internal server error', code: 'INTERNAL_ERROR' },
+    500,
+  );
+});
+
 function isSafePublicAnonKey(key: string): boolean {
   if (!key || key.startsWith('sb_secret_')) return false;
   const parts = key.split('.');
@@ -78,6 +100,7 @@ app.get('/api/config', (c) => {
     {
       supabaseUrl: valid ? url : '',
       supabaseAnonKey: valid ? anonKey : '',
+      environment: c.env.ENVIRONMENT || 'production',
     },
     200,
     { 'Cache-Control': 'no-store' },
@@ -95,21 +118,79 @@ app.get('/api/me', requireAuth, (c) => {
   );
 });
 
-app.get('/api/health', (c) => {
+interface DependencyCheck {
+  ok: boolean;
+  latencyMs: number;
+  status?: number;
+}
+
+async function probeEndpoint(
+  url: string,
+  headers?: Record<string, string>,
+): Promise<DependencyCheck> {
+  const start = Date.now();
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(2500),
+    });
+    return {
+      ok: res.ok,
+      latencyMs: Date.now() - start,
+      status: res.status,
+    };
+  } catch {
+    return {
+      ok: false,
+      latencyMs: Date.now() - start,
+    };
+  }
+}
+
+app.get('/api/health', async (c) => {
+  const supabaseConfigured = Boolean(
+    c.env.SUPABASE_URL?.trim() && c.env.SUPABASE_ANON_KEY?.trim(),
+  );
+
+  const [binanceCheck, fiatCheck, supabaseCheck] = await Promise.all([
+    probeEndpoint('https://data-api.binance.vision/api/v3/ping'),
+    probeEndpoint(
+      'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.min.json',
+    ),
+    supabaseConfigured
+      ? probeEndpoint(`${c.env.SUPABASE_URL!.trim()}/auth/v1/health`, {
+          apikey: c.env.SUPABASE_ANON_KEY!.trim(),
+        })
+      : Promise.resolve<DependencyCheck>({ ok: true, latencyMs: 0 }),
+  ]);
+
+  const criticalOk =
+    (binanceCheck.ok || fiatCheck.ok) &&
+    (!supabaseConfigured || supabaseCheck.ok);
+
   return c.json(
     {
-      status: 'ok',
+      status: criticalOk ? 'ok' : 'degraded',
       service: 'nextrate-worker',
       version: '2.0.0',
+      environment: c.env.ENVIRONMENT || 'production',
+      uptimeMs: Date.now() - BOOT_TIME,
       timestamp: Date.now(),
       features: {
         groqConfigured: Boolean(c.env.GROQ_API_KEY?.trim()),
-        supabaseConfigured: Boolean(
-          c.env.SUPABASE_URL?.trim() && c.env.SUPABASE_ANON_KEY?.trim(),
-        ),
+        supabaseConfigured,
         razorpayConfigured: Boolean(
           c.env.RAZORPAY_KEY_ID?.trim() && c.env.RAZORPAY_KEY_SECRET?.trim(),
         ),
+        sentryConfigured: Boolean(c.env.SENTRY_DSN?.trim()),
+      },
+      dependencies: {
+        binanceVision: binanceCheck,
+        fiatCdn: fiatCheck,
+        supabase: supabaseConfigured
+          ? supabaseCheck
+          : { ok: true, latencyMs: 0, configured: false },
       },
       models: {
         deep: c.env.GROQ_DEEP_MODEL,
@@ -117,21 +198,40 @@ app.get('/api/health', (c) => {
         fallback: c.env.GROQ_FALLBACK_MODEL,
       },
     },
-    200,
+    criticalOk ? 200 : 503,
     {
-      'Cache-Control': 'no-store',
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
     },
   );
 });
 
+app.route('/api', adminRoutes);
 app.route('/api/market', marketRoutes);
 app.route('/api/ai', aiDeskRoutes);
 app.route('/api/ai', aiChatRoutes);
 app.route('/api/billing', billingRoutes);
+app.route('/api/telemetry', telemetryRoutes);
 
-app.notFound((c) => {
+app.notFound(async (c) => {
   if (!c.req.path.startsWith('/api/') && c.env.ASSETS) {
-    return c.env.ASSETS.fetch(c.req.raw);
+    const assetRes = await c.env.ASSETS.fetch(c.req.raw);
+    const headers = new Headers(assetRes.headers);
+    if (c.req.path.startsWith('/assets/')) {
+      headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+    } else if (
+      c.req.path === '/' ||
+      c.req.path === '/index.html' ||
+      c.req.path === '/manifest.webmanifest' ||
+      c.req.path === '/sw.js' ||
+      c.req.path === '/registerSW.js'
+    ) {
+      headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    }
+    return new Response(assetRes.body, {
+      status: assetRes.status,
+      statusText: assetRes.statusText,
+      headers,
+    });
   }
   return c.json({ error: 'Not Found', path: c.req.path }, 404);
 });

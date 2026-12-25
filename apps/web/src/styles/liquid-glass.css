@@ -13,8 +13,92 @@
   --neu-lime: #84cc16;
   --neu-green: #16a34a;
   --neu-red: #dc2626;
-  --neu-purple: #8b5cf6;
-  --neu-cyan: #06b6d4;
+}
+
+/* Optional High-Contrast Dark Modes (Settings -> Theme) */
+html[data-theme='obsidian'] {
+  --bg-primary: #06070a;
+  --bg-secondary: #0f141e;
+  --bg-tertiary: #161d2b;
+  --bg-card: #12161f;
+  --ink: #f8fafc;
+  --ink-muted: #cbd5e1;
+}
+
+html[data-theme='oled'] {
+  --bg-primary: #000000;
+  --bg-secondary: #080a0f;
+  --bg-tertiary: #10131c;
+  --bg-card: #090b10;
+  --ink: #ffffff;
+  --ink-muted: #cbd5e1;
+}
+
+html[data-theme='obsidian'] body,
+html[data-theme='oled'] body {
+  background-color: var(--bg-primary) !important;
+  color: var(--ink) !important;
+}
+
+html[data-theme='obsidian'] .bg-\[\#FFFDF7\],
+html[data-theme='oled'] .bg-\[\#FFFDF7\] {
+  background-color: var(--bg-primary) !important;
+  color: var(--ink) !important;
+}
+
+html[data-theme='obsidian'] .bg-\[\#FFFFFF\],
+html[data-theme='oled'] .bg-\[\#FFFFFF\] {
+  background-color: var(--bg-card) !important;
+  color: var(--ink) !important;
+}
+
+html[data-theme='obsidian'] .bg-\[\#FFF8E7\],
+html[data-theme='oled'] .bg-\[\#FFF8E7\],
+html[data-theme='obsidian'] .bg-\[\#FEF3C7\],
+html[data-theme='oled'] .bg-\[\#FEF3C7\] {
+  background-color: var(--bg-secondary) !important;
+  color: var(--ink) !important;
+}
+
+html[data-theme='obsidian'] .text-\[\#1A1A1A\],
+html[data-theme='oled'] .text-\[\#1A1A1A\] {
+  color: var(--ink) !important;
+}
+
+html[data-theme='obsidian'] .text-\[\#52525B\],
+html[data-theme='oled'] .text-\[\#52525B\] {
+  color: var(--ink-muted) !important;
+}
+
+html[data-theme='obsidian'] .border-\[\#1A1A1A\],
+html[data-theme='oled'] .border-\[\#1A1A1A\],
+html[data-theme='obsidian'] .neu-card,
+html[data-theme='obsidian'] .neu-card-lg,
+html[data-theme='obsidian'] .neu-card-hover,
+html[data-theme='obsidian'] .neu-btn,
+html[data-theme='obsidian'] .neu-input,
+html[data-theme='oled'] .neu-card,
+html[data-theme='oled'] .neu-card-lg,
+html[data-theme='oled'] .neu-card-hover,
+html[data-theme='oled'] .neu-btn,
+html[data-theme='oled'] .neu-input {
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.85) !important;
+}
+
+html[data-theme='obsidian'] .neu-card,
+html[data-theme='obsidian'] .neu-card-lg,
+html[data-theme='obsidian'] .neu-card-hover,
+html[data-theme='oled'] .neu-card,
+html[data-theme='oled'] .neu-card-lg,
+html[data-theme='oled'] .neu-card-hover {
+  background: var(--bg-card);
+}
+
+html[data-theme='obsidian'] .neu-input,
+html[data-theme='oled'] .neu-input {
+  background: var(--bg-secondary);
+  color: var(--ink);
 }
 
 html,
@@ -34,7 +118,6 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Neubrutalism cards, pills & tactile buttons */
 .neu-card {
   background: var(--bg-card);
   border: 2.5px solid var(--ink);
@@ -58,6 +141,11 @@ body {
   background: #fffbeb;
   transform: translate(-2px, -2px);
   box-shadow: 6px 6px 0 var(--ink);
+}
+
+html[data-theme='obsidian'] .neu-card-hover:hover,
+html[data-theme='oled'] .neu-card-hover:hover {
+  background: #1b2232;
 }
 
 .neu-btn {
@@ -91,6 +179,16 @@ body {
 
 .safe-bottom-nav {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Keep Sonner toasts cleanly above mobile bottom navigation */
+[data-sonner-toaster] {
+  --offset: 5.5rem !important;
+}
+@media (min-width: 1024px) {
+  [data-sonner-toaster] {
+    --offset: 1.5rem !important;
+  }
 }
 
 @keyframes tick-flash-up {
@@ -136,7 +234,6 @@ body {
   animation: agent-reveal 0.28s ease-out both;
 }
 
-/* Neubrutalism scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;

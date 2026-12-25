@@ -6,6 +6,7 @@ import {
 } from '@nextrate/shared';
 import type { Env, HonoVariables } from '../types.js';
 import { elevateProfileToPro, requireAuth } from '../middleware/auth.js';
+import { getRuntimeFlags } from '../services/featureFlags.js';
 import {
   createRazorpayOrder,
   verifyRazorpayPaymentSignature,
@@ -21,6 +22,28 @@ function isRazorpayConfigured(env: Env): boolean {
   return Boolean(env.RAZORPAY_KEY_ID?.trim() && env.RAZORPAY_KEY_SECRET?.trim());
 }
 
+async function fetchSubscriptionByOrderId(
+  env: Env,
+  orderId: string,
+): Promise<{ status: string; razorpay_payment_id: string | null } | null> {
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return null;
+  const res = await fetch(
+    `${env.SUPABASE_URL}/rest/v1/subscriptions?razorpay_order_id=eq.${encodeURIComponent(orderId)}&select=status,razorpay_payment_id`,
+    {
+      headers: {
+        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+      },
+    },
+  );
+  if (!res.ok) return null;
+  const rows = (await res.json()) as Array<{
+    status: string;
+    razorpay_payment_id: string | null;
+  }>;
+  return rows[0] ?? null;
+}
+
 async function recordSubscriptionRow(
   env: Env,
   row: {
@@ -33,19 +56,33 @@ async function recordSubscriptionRow(
   },
 ): Promise<void> {
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return;
-  await fetch(`${env.SUPABASE_URL}/rest/v1/subscriptions`, {
-    method: 'POST',
-    headers: {
-      apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-      Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
-      'Content-Type': 'application/json',
-      Prefer: 'resolution=merge-duplicates',
+  await fetch(
+    `${env.SUPABASE_URL}/rest/v1/subscriptions?on_conflict=razorpay_order_id`,
+    {
+      method: 'POST',
+      headers: {
+        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates',
+      },
+      body: JSON.stringify(row),
     },
-    body: JSON.stringify(row),
-  });
+  );
 }
 
 billingRoutes.post('/create-order', requireAuth, async (c) => {
+  const flags = await getRuntimeFlags(c.env);
+  if (!flags.razorpay_billing) {
+    return c.json(
+      {
+        error: 'Billing is temporarily paused by administrator.',
+        code: 'BILLING_DISABLED',
+      },
+      503,
+    );
+  }
+
   if (!isRazorpayConfigured(c.env)) {
     return c.json(
       {
@@ -129,10 +166,7 @@ billingRoutes.post('/verify', requireAuth, async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = VerifyPaymentRequestSchema.safeParse(body);
   if (!parsed.success) {
-    return c.json(
-      { error: 'Invalid payment verification payload' },
-      400,
-    );
+    return c.json({ error: 'Invalid payment verification payload' }, 400);
   }
 
   const { razorpay_order_id, razorpay_payment_id, razorpay_signature, planId } =
@@ -152,10 +186,19 @@ billingRoutes.post('/verify', requireAuth, async (c) => {
     );
   }
 
+  const existing = await fetchSubscriptionByOrderId(c.env, razorpay_order_id);
   const plan = PRO_PLANS[planId];
   const expiresAt = new Date(
     Date.now() + plan.durationDays * 86400 * 1000,
   ).toISOString();
+
+  if (existing?.status === 'captured') {
+    return c.json({
+      verified: true,
+      plan: 'pro',
+      pro_expires_at: expiresAt,
+    });
+  }
 
   await elevateProfileToPro(c.env, user.id, expiresAt);
   await recordSubscriptionRow(c.env, {
@@ -176,6 +219,7 @@ billingRoutes.post('/verify', requireAuth, async (c) => {
 
 interface RazorpayWebhookPayload {
   event?: string;
+  created_at?: number;
   payload?: {
     payment?: {
       entity?: {
@@ -201,8 +245,15 @@ billingRoutes.post('/webhook', async (c) => {
     );
   }
 
-  const signatureHeader = c.req.header('X-Razorpay-Signature') ?? '';
+  const signatureHeader = c.req.header('X-Razorpay-Signature')?.trim() ?? '';
+  if (!signatureHeader) {
+    return c.json({ error: 'Missing X-Razorpay-Signature header' }, 400);
+  }
+
   const rawBody = await c.req.text();
+  if (!rawBody) {
+    return c.json({ error: 'Empty webhook payload' }, 400);
+  }
 
   const valid = await verifyRazorpayWebhookSignature({
     rawBody,
@@ -214,18 +265,42 @@ billingRoutes.post('/webhook', async (c) => {
     return c.json({ error: 'Invalid webhook signature' }, 400);
   }
 
-  const event = JSON.parse(rawBody) as RazorpayWebhookPayload;
-  const eventType = event.event ?? '';
+  let event: RazorpayWebhookPayload;
+  try {
+    event = JSON.parse(rawBody) as RazorpayWebhookPayload;
+  } catch {
+    return c.json({ error: 'Malformed webhook JSON' }, 400);
+  }
 
+  // Reject stale webhook replays older than 15 minutes
+  if (
+    typeof event.created_at === 'number' &&
+    Math.floor(Date.now() / 1000) - event.created_at > 900
+  ) {
+    return c.json({ error: 'Stale webhook payload rejected' }, 400);
+  }
+
+  const eventType = event.event ?? '';
   if (eventType === 'payment.captured' || eventType === 'order.paid') {
     const payment = event.payload?.payment?.entity;
     const userId = payment?.notes?.user_id;
     const planIdRaw = payment?.notes?.plan_id;
-    const planKey =
-      planIdRaw === 'pro_annual' ? 'pro_annual' : 'pro_monthly';
+    const planKey = planIdRaw === 'pro_annual' ? 'pro_annual' : 'pro_monthly';
     const plan = PRO_PLANS[planKey];
 
     if (userId && payment?.order_id && payment?.id) {
+      // Idempotency guard: skip duplicate deliveries already marked captured
+      const existing = await fetchSubscriptionByOrderId(
+        c.env,
+        payment.order_id,
+      );
+      if (
+        existing?.status === 'captured' &&
+        existing.razorpay_payment_id === payment.id
+      ) {
+        return c.json({ received: true, duplicate: true }, 200);
+      }
+
       const expiresAt = new Date(
         Date.now() + plan.durationDays * 86400 * 1000,
       ).toISOString();

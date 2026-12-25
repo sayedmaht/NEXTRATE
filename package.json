@@ -14,7 +14,9 @@
     "build:shared": "npm run build --workspace=@nextrate/shared",
     "build:web": "npm run build --workspace=@nextrate/web",
     "typecheck": "npm run typecheck --workspace=@nextrate/shared && npm run typecheck --workspace=@nextrate/web && npm run typecheck --workspace=@nextrate/worker",
-    "deploy:worker": "npm run build && npm run deploy --workspace=@nextrate/worker"
+    "audit": "npm audit --audit-level=high",
+    "deploy:worker": "npm run build && npm run deploy --workspace=@nextrate/worker",
+    "deploy:staging": "npm run build && npm run deploy --workspace=@nextrate/worker -- --env staging"
   },
   "engines": {
     "node": ">=20.0.0"

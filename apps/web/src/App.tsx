@@ -1,11 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import Lenis from 'lenis';
+import { Toaster, toast } from 'sonner';
 import {
   DEFAULT_CRYPTO_PAIRS,
+  DEFAULT_FEATURE_FLAGS,
   type Candle,
   type CrowdOdd,
   type DeskMode,
   type DeskReport,
+  type FeatureFlags,
   type FiatRates,
   type PriceAlert,
   type SavedReportRow,
@@ -15,6 +26,7 @@ import {
   type WatchlistItem,
 } from '@nextrate/shared';
 import {
+  AlertTriangle,
   ArrowLeftRight,
   Bookmark,
   Bot,
@@ -24,17 +36,18 @@ import {
   LogIn,
   LogOut,
   Search,
+  Settings,
+  Sliders,
   TrendingUp,
 } from 'lucide-react';
-import { AuthModal } from './components/AuthModal';
+import type { DeskStreamState } from './components/AiMarketDesk';
 import { BottomGlassNav, type NavTab } from './components/BottomGlassNav';
 import { ConnectionBadge } from './components/ConnectionBadge';
-import { CopilotDrawer } from './components/CopilotDrawer';
-import { ProUpgradeModal } from './components/ProUpgradeModal';
-import type { DeskStreamState } from './components/AiMarketDesk';
+import type { ThemeMode } from './components/SecuritySettingsModal';
 import {
   fetchCrowdOdds,
   fetchKlines,
+  fetchRuntimeFlags,
   streamAiDesk,
 } from './lib/apiClient';
 import {
@@ -48,6 +61,7 @@ import {
   addToWatchlist,
   createPriceAlert,
   deletePriceAlert,
+  deleteSavedReport,
   fetchPriceAlerts,
   fetchSavedReports,
   fetchUserProfile,
@@ -59,11 +73,46 @@ import {
   saveDeskReportToCloud,
 } from './lib/supabase';
 import { marketStream, type ConnectionTelemetry } from './lib/wsManager';
-import { ChartAiPage } from './pages/ChartAiPage';
-import { ConvertPage } from './pages/ConvertPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { MarketsPage } from './pages/MarketsPage';
-import { WatchlistPage } from './pages/WatchlistPage';
+
+// Code-split pages & heavy modals/drawers
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+);
+const ConvertPage = lazy(() =>
+  import('./pages/ConvertPage').then((m) => ({ default: m.ConvertPage })),
+);
+const MarketsPage = lazy(() =>
+  import('./pages/MarketsPage').then((m) => ({ default: m.MarketsPage })),
+);
+const ChartAiPage = lazy(() =>
+  import('./pages/ChartAiPage').then((m) => ({ default: m.ChartAiPage })),
+);
+const WatchlistPage = lazy(() =>
+  import('./pages/WatchlistPage').then((m) => ({ default: m.WatchlistPage })),
+);
+const CopilotDrawer = lazy(() =>
+  import('./components/CopilotDrawer').then((m) => ({
+    default: m.CopilotDrawer,
+  })),
+);
+const AuthModal = lazy(() =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthModal })),
+);
+const ProUpgradeModal = lazy(() =>
+  import('./components/ProUpgradeModal').then((m) => ({
+    default: m.ProUpgradeModal,
+  })),
+);
+const SecuritySettingsModal = lazy(() =>
+  import('./components/SecuritySettingsModal').then((m) => ({
+    default: m.SecuritySettingsModal,
+  })),
+);
+const AdminControlDrawer = lazy(() =>
+  import('./components/AdminControlDrawer').then((m) => ({
+    default: m.AdminControlDrawer,
+  })),
+);
 
 const INITIAL_DESK_STATE: DeskStreamState = {
   running: false,
@@ -77,11 +126,55 @@ const INITIAL_DESK_STATE: DeskStreamState = {
   error: null,
 };
 
+const THEME_STORAGE_KEY = 'nextrate_theme_v2';
+
+function PageSkeleton() {
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="neu-card h-24 animate-pulse bg-[#FFF8E7]" />
+        <div className="neu-card h-24 animate-pulse bg-[#FFF8E7]" />
+        <div className="neu-card h-24 animate-pulse bg-[#FFF8E7]" />
+        <div className="neu-card h-24 animate-pulse bg-[#FFF8E7]" />
+      </div>
+      <div className="neu-card h-72 animate-pulse bg-[#FFF8E7]" />
+    </div>
+  );
+}
+
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [activeSymbol, setActiveSymbol] = useState('BTCUSDT');
   const [timeframe, setTimeframe] = useState<Timeframe>('15m');
   const [globalSearch, setGlobalSearch] = useState('');
+
+  // Theme preference persisted in localStorage
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === 'obsidian' || saved === 'oled' || saved === 'neubrutalism') {
+        return saved;
+      }
+    } catch {
+      // Ignore storage failures
+    }
+    return 'neubrutalism';
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage failures
+    }
+  }, [theme]);
+
+  // Runtime feature flags
+  const [flags, setFlags] = useState<FeatureFlags>(DEFAULT_FEATURE_FLAGS);
+  useEffect(() => {
+    void fetchRuntimeFlags().then(setFlags);
+  }, []);
 
   // Converter state
   const [fromCode, setFromCode] = useState('BTC');
@@ -92,6 +185,7 @@ export function App() {
   const [connTelemetry, setConnTelemetry] = useState<ConnectionTelemetry>(
     marketStream.getTelemetry(),
   );
+  const prevStreamStateRef = useRef<ConnectionTelemetry['state']>('reconnecting');
   const [fiatRates, setFiatRates] = useState<FiatRates | null>(null);
   const [fiatRefreshing, setFiatRefreshing] = useState(false);
 
@@ -114,6 +208,8 @@ export function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authReason, setAuthReason] = useState<string | undefined>(undefined);
   const [proModalOpen, setProModalOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [adminDrawerOpen, setAdminDrawerOpen] = useState(false);
 
   // Supabase User + Cloud Data
   const [supabaseReady, setSupabaseReady] = useState(isSupabaseConfigured());
@@ -126,6 +222,11 @@ export function App() {
   const [savedReports, setSavedReports] = useState<SavedReportRow[]>([]);
   const [savingReport, setSavingReport] = useState(false);
   const [savedReportSuccess, setSavedReportSuccess] = useState(false);
+
+  // Delayed delete timers for 5-second Undo
+  const pendingDeleteTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map(),
+  );
 
   // Lenis smooth scroll
   useEffect(() => {
@@ -145,11 +246,20 @@ export function App() {
     };
   }, []);
 
-  // Start WebSocket manager
+  // Start WebSocket manager + failover toast
   useEffect(() => {
     marketStream.start();
     const unsubTickers = marketStream.subscribeTickers(setTickers);
-    const unsubTelemetry = marketStream.subscribeTelemetry(setConnTelemetry);
+    const unsubTelemetry = marketStream.subscribeTelemetry((next) => {
+      setConnTelemetry(next);
+      if (
+        prevStreamStateRef.current !== 'failover' &&
+        next.state === 'failover'
+      ) {
+        toast.warning('Switched to Coinbase failover WebSocket stream');
+      }
+      prevStreamStateRef.current = next.state;
+    });
     return () => {
       unsubTickers();
       unsubTelemetry();
@@ -224,8 +334,14 @@ export function App() {
     };
   }, [activeSymbol, timeframe]);
 
-  // Crowd probability pulse loader
+  // Crowd probability pulse loader (gated by feature flag)
   useEffect(() => {
+    if (!flags.crowd_odds_widget) {
+      setOdds([]);
+      setOddsLoading(false);
+      return;
+    }
+
     let cancelled = false;
     const asset =
       activeTab === 'convert'
@@ -243,7 +359,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [activeSymbol, fromCode, activeTab]);
+  }, [activeSymbol, fromCode, activeTab, flags.crowd_odds_widget]);
 
   // Supabase Auth & Cloud state sync
   const syncCloudData = useCallback(
@@ -313,6 +429,11 @@ export function App() {
   // Stream 4-Agent AI Desk
   const handleRunDesk = async () => {
     if (!telemetry) return;
+
+    if (deskMode === 'deep' && !flags.ai_deep_desk) {
+      toast.error('Deep AI Desk is temporarily paused by administrator');
+      return;
+    }
 
     if (deskMode === 'quick') {
       const gate = canUseFeature(profile, 'quick_scan');
@@ -413,6 +534,43 @@ export function App() {
     }
   };
 
+  // Delayed optimistic delete helper (5s Undo)
+  const scheduleDelayedDelete = useCallback(
+    <T extends { id: string }>(params: {
+      key: string;
+      item: T;
+      label: string;
+      setList: React.Dispatch<React.SetStateAction<T[]>>;
+      commitFn: (id: string) => Promise<boolean>;
+    }) => {
+      params.setList((prev) => prev.filter((x) => x.id !== params.item.id));
+
+      const timer = setTimeout(() => {
+        pendingDeleteTimers.current.delete(params.key);
+        void params.commitFn(params.item.id);
+      }, 5000);
+
+      pendingDeleteTimers.current.set(params.key, timer);
+
+      toast(`${params.label} removed`, {
+        duration: 5000,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            const activeTimer = pendingDeleteTimers.current.get(params.key);
+            if (activeTimer) {
+              clearTimeout(activeTimer);
+              pendingDeleteTimers.current.delete(params.key);
+            }
+            params.setList((prev) => [params.item, ...prev]);
+            toast.success(`${params.label} restored`);
+          },
+        },
+      });
+    },
+    [],
+  );
+
   const handleToggleWatchlist = async (symbol: string) => {
     if (!userId) {
       setAuthReason('Sign in to bookmark pairs to your Cloud Watchlist.');
@@ -421,14 +579,18 @@ export function App() {
     }
     const existing = watchlist.find((w) => w.symbol === symbol);
     if (existing) {
-      const ok = await removeFromWatchlist(existing.id);
-      if (ok) {
-        setWatchlist((prev) => prev.filter((w) => w.id !== existing.id));
-      }
+      scheduleDelayedDelete({
+        key: `wl:${existing.id}`,
+        item: existing,
+        label: existing.symbol,
+        setList: setWatchlist,
+        commitFn: removeFromWatchlist,
+      });
     } else {
       const created = await addToWatchlist(userId, symbol, 'crypto');
       if (created) {
         setWatchlist((prev) => [...prev, created]);
+        toast.success(`${symbol} added to Watchlist`);
       }
     }
   };
@@ -449,10 +611,16 @@ export function App() {
       if (row) {
         setSavedReports((prev) => [row, ...prev]);
         setSavedReportSuccess(true);
+        toast.success(`${report.symbol} AI report saved to cloud`);
       }
     } finally {
       setSavingReport(false);
     }
+  };
+
+  const handleSignOut = async () => {
+    await getSupabaseClient()?.auth.signOut();
+    toast.info('Signed out');
   };
 
   const fiatPairConversion = useMemo(() => {
@@ -483,8 +651,33 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[#FFFDF7] pb-24 text-[#1A1A1A] lg:pb-10">
+      <Toaster
+        position="bottom-center"
+        toastOptions={{
+          style: {
+            background: 'rgba(18, 22, 31, 0.92)',
+            color: '#F8FAFC',
+            border: '1px solid rgba(255, 255, 255, 0.16)',
+            backdropFilter: 'blur(16px)',
+            fontFamily: "'Space Grotesk', sans-serif",
+            fontSize: '12px',
+            fontWeight: 600,
+          },
+        }}
+      />
+
+      {flags.maintenance_banner && (
+        <div className="flex items-center justify-center gap-2 border-b-[3px] border-[#1A1A1A] bg-[#FACC15] px-4 py-2 text-xs font-bold uppercase text-[#1A1A1A]">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>
+            Scheduled maintenance active — live prices continue streaming while
+            some AI or billing actions may be paused.
+          </span>
+        </div>
+      )}
+
       <div className="flex min-h-screen">
-        {/* Desktop Neubrutalist Sidebar (260px) */}
+        {/* Desktop Sidebar */}
         <aside className="hidden w-[260px] shrink-0 border-r-[3px] border-[#1A1A1A] bg-[#FFFFFF] lg:flex lg:flex-col lg:justify-between">
           <div>
             <div className="border-b-[3px] border-[#1A1A1A] bg-[#FACC15] px-5 py-4">
@@ -543,6 +736,17 @@ export function App() {
           </div>
 
           <div className="space-y-2.5 border-t-[3px] border-[#1A1A1A] bg-[#FFF8E7] p-4">
+            {profile?.is_admin && (
+              <button
+                type="button"
+                onClick={() => setAdminDrawerOpen(true)}
+                className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#84CC16] py-2 text-xs font-bold uppercase text-[#1A1A1A]"
+              >
+                <Sliders className="h-3.5 w-3.5" />
+                <span>Admin Kill-Switch</span>
+              </button>
+            )}
+
             {isPro ? (
               <div
                 className={`border-2 border-[#1A1A1A] px-3 py-2 text-center text-xs font-bold uppercase shadow-[3px_3px_0_#1A1A1A] ${
@@ -562,20 +766,31 @@ export function App() {
                 </div>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => setProModalOpen(true)}
-                className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#FACC15] py-2.5 text-xs font-bold uppercase text-[#1A1A1A]"
-              >
-                <Crown className="h-3.5 w-3.5" />
-                <span>Upgrade to Pro</span>
-              </button>
+              flags.razorpay_billing && (
+                <button
+                  type="button"
+                  onClick={() => setProModalOpen(true)}
+                  className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#FACC15] py-2.5 text-xs font-bold uppercase text-[#1A1A1A]"
+                >
+                  <Crown className="h-3.5 w-3.5" />
+                  <span>Upgrade to Pro</span>
+                </button>
+              )
             )}
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#FFFFFF] py-2 text-xs font-bold uppercase text-[#1A1A1A]"
+            >
+              <Settings className="h-3.5 w-3.5" />
+              <span>Theme & 2FA</span>
+            </button>
 
             {userId ? (
               <button
                 type="button"
-                onClick={() => void getSupabaseClient()?.auth.signOut()}
+                onClick={() => void handleSignOut()}
                 className="neu-btn flex w-full items-center justify-between bg-[#FFFFFF] px-3 py-2 text-[11px] font-bold text-[#1A1A1A]"
               >
                 <span className="truncate">{userEmail ?? 'Signed In'}</span>
@@ -599,7 +814,6 @@ export function App() {
 
         {/* Main Content */}
         <div className="min-w-0 flex-1">
-          {/* Top Bar */}
           <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-[#1A1A1A] bg-[#FFFDF7] px-4 py-3 sm:px-6">
             <div className="flex items-center gap-2.5">
               <div className="flex h-8 w-8 items-center justify-center border-2 border-[#1A1A1A] bg-[#3B82F6] text-sm font-bold text-white shadow-[2px_2px_0_#1A1A1A] lg:hidden">
@@ -634,6 +848,17 @@ export function App() {
 
               <ConnectionBadge telemetry={connTelemetry} />
 
+              {profile?.is_admin && (
+                <button
+                  type="button"
+                  onClick={() => setAdminDrawerOpen(true)}
+                  className="neu-btn inline-flex items-center gap-1 bg-[#84CC16] px-2.5 py-1 text-[10px] font-bold uppercase text-[#1A1A1A] lg:hidden"
+                >
+                  <Sliders className="h-3 w-3" />
+                  <span>Flags</span>
+                </button>
+              )}
+
               {isPro ? (
                 <span
                   className={`inline-flex items-center gap-1 border-2 border-[#1A1A1A] px-2.5 py-1 text-[10px] font-bold uppercase text-[#1A1A1A] shadow-[2px_2px_0_#1A1A1A] ${
@@ -644,15 +869,26 @@ export function App() {
                   {profile?.is_admin ? 'ADMIN' : 'PRO'}
                 </span>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => setProModalOpen(true)}
-                  className="neu-btn inline-flex items-center gap-1 bg-[#FACC15] px-2.5 py-1 text-[11px] font-bold uppercase text-[#1A1A1A] lg:hidden"
-                >
-                  <Crown className="h-3 w-3" />
-                  <span>Pro</span>
-                </button>
+                flags.razorpay_billing && (
+                  <button
+                    type="button"
+                    onClick={() => setProModalOpen(true)}
+                    className="neu-btn inline-flex items-center gap-1 bg-[#FACC15] px-2.5 py-1 text-[11px] font-bold uppercase text-[#1A1A1A] lg:hidden"
+                  >
+                    <Crown className="h-3 w-3" />
+                    <span>Pro</span>
+                  </button>
+                )
               )}
+
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                title="Theme & 2FA Settings"
+                className="neu-btn bg-[#FFFFFF] p-1.5 text-[#1A1A1A] lg:hidden"
+              >
+                <Settings className="h-3.5 w-3.5" />
+              </button>
 
               {!userId && (
                 <button
@@ -669,208 +905,257 @@ export function App() {
             </div>
           </header>
 
-          {/* Active Page */}
           <main className="mx-auto max-w-[1360px] p-4 sm:p-6">
-            {activeTab === 'dashboard' && (
-              <DashboardPage
-                tickers={tickers}
-                fiatRates={fiatRates}
-                searchQuery={globalSearch}
-                odds={odds}
-                oddsLoading={oddsLoading}
-                onOpenPairChart={(sym) => {
-                  setActiveSymbol(sym);
-                  setActiveTab('chart-ai');
-                }}
-                onConvertPair={(from, to) => {
-                  setFromCode(from);
-                  setToCode(to);
-                  setActiveTab('convert');
-                }}
-                onNavigateMarkets={() => setActiveTab('markets')}
-              />
-            )}
+            <Suspense fallback={<PageSkeleton />}>
+              {activeTab === 'dashboard' && (
+                <DashboardPage
+                  tickers={tickers}
+                  fiatRates={fiatRates}
+                  searchQuery={globalSearch}
+                  odds={flags.crowd_odds_widget ? odds : []}
+                  oddsLoading={flags.crowd_odds_widget ? oddsLoading : false}
+                  onOpenPairChart={(sym) => {
+                    setActiveSymbol(sym);
+                    setActiveTab('chart-ai');
+                  }}
+                  onConvertPair={(from, to) => {
+                    setFromCode(from);
+                    setToCode(to);
+                    setActiveTab('convert');
+                  }}
+                  onNavigateMarkets={() => setActiveTab('markets')}
+                />
+              )}
 
-            {activeTab === 'convert' && (
-              <ConvertPage
-                tickers={tickers}
-                fiatRates={fiatRates}
-                fiatRefreshing={fiatRefreshing}
-                onRefreshFiat={() => void refreshFiat()}
-                fromCode={fromCode}
-                toCode={toCode}
-                onChangeFrom={setFromCode}
-                onChangeTo={setToCode}
-                odds={odds}
-                oddsLoading={oddsLoading}
-                onOpenCopilot={() => setCopilotOpen(true)}
-              />
-            )}
+              {activeTab === 'convert' && (
+                <ConvertPage
+                  tickers={tickers}
+                  fiatRates={fiatRates}
+                  fiatRefreshing={fiatRefreshing}
+                  onRefreshFiat={() => void refreshFiat()}
+                  fromCode={fromCode}
+                  toCode={toCode}
+                  onChangeFrom={setFromCode}
+                  onChangeTo={setToCode}
+                  odds={flags.crowd_odds_widget ? odds : []}
+                  oddsLoading={flags.crowd_odds_widget ? oddsLoading : false}
+                  onOpenCopilot={() => setCopilotOpen(true)}
+                />
+              )}
 
-            {activeTab === 'markets' && (
-              <MarketsPage
-                tickers={tickers}
-                fiatRates={fiatRates}
-                activeSymbol={activeSymbol}
-                watchlist={watchlist}
-                onSelectPairForChart={(sym) => {
-                  setActiveSymbol(sym);
-                  setActiveTab('chart-ai');
-                }}
-                onConvertPair={(from, to) => {
-                  setFromCode(from);
-                  setToCode(to);
-                  setActiveTab('convert');
-                }}
-                onToggleWatchlist={(sym) => void handleToggleWatchlist(sym)}
-              />
-            )}
+              {activeTab === 'markets' && (
+                <MarketsPage
+                  tickers={tickers}
+                  fiatRates={fiatRates}
+                  activeSymbol={activeSymbol}
+                  watchlist={watchlist}
+                  onSelectPairForChart={(sym) => {
+                    setActiveSymbol(sym);
+                    setActiveTab('chart-ai');
+                  }}
+                  onConvertPair={(from, to) => {
+                    setFromCode(from);
+                    setToCode(to);
+                    setActiveTab('convert');
+                  }}
+                  onToggleWatchlist={(sym) => void handleToggleWatchlist(sym)}
+                />
+              )}
 
-            {activeTab === 'chart-ai' && (
-              <ChartAiPage
-                symbol={activeSymbol}
-                timeframe={timeframe}
-                candles={candles}
-                latestCandle={latestCandle}
-                candlesLoading={candlesLoading}
-                ticker={tickers[activeSymbol]}
-                telemetry={telemetry}
-                deskMode={deskMode}
-                deskState={deskState}
-                odds={odds}
-                oddsLoading={oddsLoading}
-                profile={profile}
-                onSymbolChange={setActiveSymbol}
-                onTimeframeChange={setTimeframe}
-                onDeskModeChange={setDeskMode}
-                onRunDesk={() => void handleRunDesk()}
-                onOpenProModal={() => setProModalOpen(true)}
-                onOpenCopilot={() => setCopilotOpen(true)}
-                onSaveReport={(r) => void handleSaveReport(r)}
-                savingReport={savingReport}
-                savedReportSuccess={savedReportSuccess}
-              />
-            )}
+              {activeTab === 'chart-ai' && (
+                <ChartAiPage
+                  symbol={activeSymbol}
+                  timeframe={timeframe}
+                  candles={candles}
+                  latestCandle={latestCandle}
+                  candlesLoading={candlesLoading}
+                  ticker={tickers[activeSymbol]}
+                  telemetry={telemetry}
+                  deskMode={deskMode}
+                  deskState={deskState}
+                  odds={flags.crowd_odds_widget ? odds : []}
+                  oddsLoading={flags.crowd_odds_widget ? oddsLoading : false}
+                  profile={profile}
+                  onSymbolChange={setActiveSymbol}
+                  onTimeframeChange={setTimeframe}
+                  onDeskModeChange={setDeskMode}
+                  onRunDesk={() => void handleRunDesk()}
+                  onOpenProModal={() => setProModalOpen(true)}
+                  onOpenCopilot={() => setCopilotOpen(true)}
+                  onSaveReport={(r) => void handleSaveReport(r)}
+                  savingReport={savingReport}
+                  savedReportSuccess={savedReportSuccess}
+                />
+              )}
 
-            {activeTab === 'watchlist' && (
-              <WatchlistPage
-                isSignedIn={Boolean(userId)}
-                profile={profile}
-                tickers={tickers}
-                watchlist={watchlist}
-                alerts={alerts}
-                savedReports={savedReports}
-                onRequireAuth={(reason) => {
-                  setAuthReason(reason);
-                  setAuthModalOpen(true);
-                }}
-                onSelectPairForChart={(sym) => {
-                  setActiveSymbol(sym);
-                  setActiveTab('chart-ai');
-                }}
-                onRemoveWatchlist={(id) => {
-                  void removeFromWatchlist(id).then((ok) => {
-                    if (ok) {
-                      setWatchlist((prev) => prev.filter((w) => w.id !== id));
+              {activeTab === 'watchlist' && (
+                <WatchlistPage
+                  isSignedIn={Boolean(userId)}
+                  profile={profile}
+                  tickers={tickers}
+                  watchlist={watchlist}
+                  alerts={alerts}
+                  savedReports={savedReports}
+                  onRequireAuth={(reason) => {
+                    setAuthReason(reason);
+                    setAuthModalOpen(true);
+                  }}
+                  onSelectPairForChart={(sym) => {
+                    setActiveSymbol(sym);
+                    setActiveTab('chart-ai');
+                  }}
+                  onRemoveWatchlist={(item) => {
+                    scheduleDelayedDelete({
+                      key: `wl:${item.id}`,
+                      item,
+                      label: item.symbol,
+                      setList: setWatchlist,
+                      commitFn: removeFromWatchlist,
+                    });
+                  }}
+                  onCreateAlert={async ({ symbol, targetPrice, direction }) => {
+                    if (!userId) return;
+                    if (
+                      alerts.length >= 2 &&
+                      !canUseFeature(profile, 'unlimited_alerts').allowed
+                    ) {
+                      setProModalOpen(true);
+                      return;
                     }
-                  });
-                }}
-                onCreateAlert={async ({ symbol, targetPrice, direction }) => {
-                  if (!userId) return;
-                  if (
-                    alerts.length >= 2 &&
-                    !canUseFeature(profile, 'unlimited_alerts').allowed
-                  ) {
-                    setProModalOpen(true);
-                    return;
-                  }
-                  const created = await createPriceAlert({
-                    userId,
-                    symbol,
-                    targetPrice,
-                    direction,
-                  });
-                  if (created) {
-                    setAlerts((prev) => [created, ...prev]);
-                  }
-                }}
-                onDeleteAlert={(id) => {
-                  void deletePriceAlert(id).then((ok) => {
-                    if (ok) setAlerts((prev) => prev.filter((a) => a.id !== id));
-                  });
-                }}
-              />
-            )}
+                    const created = await createPriceAlert({
+                      userId,
+                      symbol,
+                      targetPrice,
+                      direction,
+                    });
+                    if (created) {
+                      setAlerts((prev) => [created, ...prev]);
+                      toast.success(
+                        `Alert set for ${symbol} ${direction} $${targetPrice.toLocaleString()}`,
+                      );
+                    }
+                  }}
+                  onDeleteAlert={(alert) => {
+                    scheduleDelayedDelete({
+                      key: `al:${alert.id}`,
+                      item: alert,
+                      label: `${alert.symbol} alert`,
+                      setList: setAlerts,
+                      commitFn: deletePriceAlert,
+                    });
+                  }}
+                  onDeleteReport={(report) => {
+                    scheduleDelayedDelete({
+                      key: `rep:${report.id}`,
+                      item: report,
+                      label: `${report.symbol} report`,
+                      setList: setSavedReports,
+                      commitFn: deleteSavedReport,
+                    });
+                  }}
+                />
+              )}
+            </Suspense>
           </main>
         </div>
       </div>
 
-      {/* Floating Neubrutalist AI Copilot FAB */}
-      <button
-        type="button"
-        onClick={() => setCopilotOpen(true)}
-        aria-label="Open AI Copilot"
-        className="neu-btn fixed bottom-20 right-4 z-30 flex items-center gap-2 bg-[#FACC15] px-4 py-3 text-xs font-bold uppercase text-[#1A1A1A] lg:bottom-6 lg:right-6"
-      >
-        <Bot className="h-4 w-4" />
-        <span className="hidden sm:inline">AI Copilot</span>
-      </button>
+      {/* Floating AI Copilot FAB */}
+      {flags.ai_copilot_chat && (
+        <button
+          type="button"
+          onClick={() => setCopilotOpen(true)}
+          aria-label="Open AI Copilot"
+          className="neu-btn fixed bottom-20 right-4 z-30 flex items-center gap-2 bg-[#FACC15] px-4 py-3 text-xs font-bold uppercase text-[#1A1A1A] lg:bottom-6 lg:right-6"
+        >
+          <Bot className="h-4 w-4" />
+          <span className="hidden sm:inline">AI Copilot</span>
+        </button>
+      )}
 
-      {/* Mobile Bottom Neubrutalist Navigation */}
+      {/* Mobile Bottom Navigation */}
       <BottomGlassNav activeTab={activeTab} onSelectTab={setActiveTab} />
 
-      {/* Copilot Drawer */}
-      <CopilotDrawer
-        open={copilotOpen}
-        onClose={() => setCopilotOpen(false)}
-        symbol={activeSymbol}
-        timeframe={timeframe}
-        spotPrice={
-          tickers[activeSymbol]?.price ??
-          telemetry?.price ??
-          DEFAULT_CRYPTO_PAIRS[0].decimals
-        }
-        change24hPercent={tickers[activeSymbol]?.changePercent24h}
-        fiatContext={activeTab === 'convert' ? fiatPairConversion : undefined}
-        telemetry={telemetry}
-        accessToken={accessToken}
-      />
+      <Suspense fallback={null}>
+        {copilotOpen && (
+          <CopilotDrawer
+            open={copilotOpen}
+            enabled={flags.ai_copilot_chat}
+            onClose={() => setCopilotOpen(false)}
+            symbol={activeSymbol}
+            timeframe={timeframe}
+            spotPrice={
+              tickers[activeSymbol]?.price ??
+              telemetry?.price ??
+              DEFAULT_CRYPTO_PAIRS[0].decimals
+            }
+            change24hPercent={tickers[activeSymbol]?.changePercent24h}
+            fiatContext={activeTab === 'convert' ? fiatPairConversion : undefined}
+            telemetry={telemetry}
+            accessToken={accessToken}
+          />
+        )}
 
-      {/* Auth Modal */}
-      <AuthModal
-        open={authModalOpen}
-        supabaseReady={supabaseReady}
-        reason={authReason}
-        onClose={() => setAuthModalOpen(false)}
-        onSuccess={() => {
-          const sb = getSupabaseClient();
-          if (sb) {
-            void sb.auth.getSession().then(({ data }) => {
-              if (data.session?.user.id) {
-                void syncCloudData(
-                  data.session.user.id,
-                  data.session.access_token,
-                );
+        {authModalOpen && (
+          <AuthModal
+            open={authModalOpen}
+            supabaseReady={supabaseReady}
+            reason={authReason}
+            onClose={() => setAuthModalOpen(false)}
+            onSuccess={() => {
+              const sb = getSupabaseClient();
+              if (sb) {
+                void sb.auth.getSession().then(({ data }) => {
+                  if (data.session?.user.id) {
+                    void syncCloudData(
+                      data.session.user.id,
+                      data.session.access_token,
+                    );
+                  }
+                });
               }
-            });
-          }
-        }}
-      />
+            }}
+          />
+        )}
 
-      {/* Pro Upgrade Modal */}
-      <ProUpgradeModal
-        open={proModalOpen}
-        accessToken={accessToken}
-        userEmail={userEmail}
-        onClose={() => setProModalOpen(false)}
-        onRequireAuth={() => {
-          setAuthReason('Sign in first to upgrade your account to NextRate Pro.');
-          setAuthModalOpen(true);
-        }}
-        onUpgraded={() => {
-          if (userId) void syncCloudData(userId, accessToken);
-        }}
-      />
+        {proModalOpen && (
+          <ProUpgradeModal
+            open={proModalOpen}
+            accessToken={accessToken}
+            userEmail={userEmail}
+            onClose={() => setProModalOpen(false)}
+            onRequireAuth={() => {
+              setAuthReason(
+                'Sign in first to upgrade your account to NextRate Pro.',
+              );
+              setAuthModalOpen(true);
+            }}
+            onUpgraded={() => {
+              if (userId) void syncCloudData(userId, accessToken);
+            }}
+          />
+        )}
+
+        {settingsOpen && (
+          <SecuritySettingsModal
+            open={settingsOpen}
+            userId={userId}
+            theme={theme}
+            onThemeChange={setTheme}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
+
+        {adminDrawerOpen && profile?.is_admin && (
+          <AdminControlDrawer
+            open={adminDrawerOpen}
+            onClose={() => setAdminDrawerOpen(false)}
+            flags={flags}
+            accessToken={accessToken}
+            onFlagsUpdated={setFlags}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

@@ -3,6 +3,48 @@ import { z } from 'zod';
 export const PlanTierSchema = z.enum(['free', 'pro']);
 export type PlanTier = z.infer<typeof PlanTierSchema>;
 
+export const FeatureFlagKeySchema = z.enum([
+  'ai_deep_desk',
+  'ai_copilot_chat',
+  'crowd_odds_widget',
+  'razorpay_billing',
+  'maintenance_banner',
+]);
+export type FeatureFlagKey = z.infer<typeof FeatureFlagKeySchema>;
+
+export const FeatureFlagsSchema = z.object({
+  ai_deep_desk: z.boolean().default(true),
+  ai_copilot_chat: z.boolean().default(true),
+  crowd_odds_widget: z.boolean().default(true),
+  razorpay_billing: z.boolean().default(true),
+  maintenance_banner: z.boolean().default(false),
+});
+export type FeatureFlags = z.infer<typeof FeatureFlagsSchema>;
+
+export const DEFAULT_FEATURE_FLAGS: FeatureFlags = {
+  ai_deep_desk: true,
+  ai_copilot_chat: true,
+  crowd_odds_widget: true,
+  razorpay_billing: true,
+  maintenance_banner: false,
+};
+
+export const UpdateFeatureFlagSchema = z.object({
+  key: FeatureFlagKeySchema,
+  enabled: z.boolean(),
+});
+export type UpdateFeatureFlagInput = z.infer<typeof UpdateFeatureFlagSchema>;
+
+export const ClientErrorReportSchema = z.object({
+  source: z.enum(['web', 'worker']).default('web'),
+  route: z.string().max(200).default('/'),
+  appVersion: z.string().max(40).default('2.0.0'),
+  message: z.string().min(1).max(1000),
+  stack: z.string().max(4000).optional(),
+  metadata: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+});
+export type ClientErrorReport = z.infer<typeof ClientErrorReportSchema>;
+
 export const FeatureKeySchema = z.enum([
   'quick_scan',
   'deep_desk',

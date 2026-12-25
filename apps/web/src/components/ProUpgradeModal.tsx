@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { PRO_PLANS } from '@nextrate/shared';
 import { Check, Crown, Loader2, ShieldCheck, X } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   createRazorpayOrder,
   verifyRazorpayPayment,
@@ -90,6 +91,7 @@ export function ProUpgradeModal({
               },
               accessToken,
             );
+            toast.success('NextRate AI Pro unlocked! Enjoy unlimited Deep Desk.');
             onUpgraded();
             onClose();
           } catch (verifyErr) {

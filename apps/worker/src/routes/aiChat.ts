@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ChatRequestSchema, type ChatResponse } from '@nextrate/shared';
 import type { Env, HonoVariables } from '../types.js';
 import { optionalAuth } from '../middleware/auth.js';
+import { getRuntimeFlags } from '../services/featureFlags.js';
 import { runGroqStructured } from '../services/groqClient.js';
 
 export const aiChatRoutes = new Hono<{
@@ -31,6 +32,17 @@ const COMPLIANCE_DISCLAIMER =
   'For informational and educational analysis only — not financial advice.';
 
 aiChatRoutes.post('/chat', optionalAuth, async (c) => {
+  const flags = await getRuntimeFlags(c.env);
+  if (!flags.ai_copilot_chat) {
+    return c.json(
+      {
+        error: 'AI Copilot Chat is temporarily paused by administrator.',
+        code: 'FEATURE_DISABLED',
+      },
+      503,
+    );
+  }
+
   const body = await c.req.json().catch(() => null);
   const parsed = ChatRequestSchema.safeParse(body);
 

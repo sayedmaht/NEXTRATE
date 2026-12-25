@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { z } from 'zod';
 import type {
   ChatMessage,
   QuantTelemetry,
@@ -9,6 +10,7 @@ import { sendCopilotChat } from '../lib/apiClient';
 
 interface CopilotDrawerProps {
   open: boolean;
+  enabled?: boolean;
   onClose: () => void;
   symbol: string;
   timeframe: Timeframe;
@@ -19,6 +21,12 @@ interface CopilotDrawerProps {
   accessToken: string | null;
 }
 
+const PromptSchema = z
+  .string()
+  .trim()
+  .min(2, 'Enter at least 2 characters to ask Copilot')
+  .max(4000, 'Prompt exceeds 4,000 characters');
+
 const SUGGESTIONS = [
   'Explain what the current RSI and Bollinger squeeze mean.',
   'Is this conversion timing favorable or stretched right now?',
@@ -27,6 +35,7 @@ const SUGGESTIONS = [
 
 export function CopilotDrawer({
   open,
+  enabled = true,
   onClose,
   symbol,
   timeframe,
@@ -38,21 +47,32 @@ export function CopilotDrawer({
 }: CopilotDrawerProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
+  const [inputError, setInputError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!open) return null;
 
   const submitPrompt = async (text: string) => {
-    const trimmed = text.trim();
-    if (!trimmed || loading) return;
+    if (!enabled) {
+      setError('AI Copilot Chat is temporarily paused by administrator.');
+      return;
+    }
+
+    const parsed = PromptSchema.safeParse(text);
+    if (!parsed.success) {
+      setInputError(parsed.error.issues[0]?.message ?? 'Invalid prompt');
+      return;
+    }
+    if (loading) return;
 
     const nextMessages: ChatMessage[] = [
       ...messages,
-      { role: 'user', content: trimmed },
+      { role: 'user', content: parsed.data },
     ];
     setMessages(nextMessages);
     setInput('');
+    setInputError(null);
     setLoading(true);
     setError(null);
 
@@ -111,7 +131,13 @@ export function CopilotDrawer({
         </div>
 
         <div className="my-4 flex-1 space-y-3 overflow-y-auto pr-1">
-          {messages.length === 0 && (
+          {!enabled && (
+            <div className="border-2 border-[#1A1A1A] bg-[#FEF08A] p-3 text-xs font-bold text-[#1A1A1A]">
+              AI Copilot Chat is temporarily paused by administrator.
+            </div>
+          )}
+
+          {messages.length === 0 && enabled && (
             <div className="space-y-2">
               <p className="text-xs font-bold text-[#52525B]">
                 Ask anything about the live ticker, FX rate, or computed RSI,
@@ -157,21 +183,38 @@ export function CopilotDrawer({
           )}
         </div>
 
-        <form onSubmit={handleSubmit} className="flex items-center gap-2">
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder={`Ask about ${symbol} or FX timing…`}
-            className="neu-input flex-1 px-3.5 py-2.5 text-xs font-medium"
-          />
-          <button
-            type="submit"
-            disabled={loading || !input.trim()}
-            className="neu-btn bg-[#3B82F6] p-2.5 text-white disabled:opacity-50"
-          >
-            <Send className="h-4 w-4" />
-          </button>
+        <form onSubmit={handleSubmit} noValidate>
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={input}
+              disabled={!enabled}
+              onChange={(e) => {
+                setInput(e.target.value);
+                setInputError(null);
+              }}
+              placeholder={`Ask about ${symbol} or FX timing…`}
+              className={`neu-input flex-1 px-3.5 py-2.5 text-xs font-medium ${
+                inputError ? 'border-[#DC2626]' : ''
+              }`}
+            />
+            <button
+              type="submit"
+              disabled={loading || !enabled}
+              className="neu-btn bg-[#3B82F6] p-2.5 text-white disabled:opacity-50"
+            >
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+          {inputError && (
+            <p className="mt-1 text-[11px] font-bold text-[#DC2626]">
+              {inputError}
+            </p>
+          )}
         </form>
         <p className="mt-2 text-[10px] font-medium text-[#52525B]">
           Informational & educational analysis only — not financial advice.

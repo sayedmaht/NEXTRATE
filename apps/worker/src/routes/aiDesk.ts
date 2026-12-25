@@ -12,6 +12,7 @@ import {
   optionalAuth,
 } from '../middleware/auth.js';
 import { orchestrateDesk } from '../services/agentOrchestrator.js';
+import { getRuntimeFlags } from '../services/featureFlags.js';
 
 export const aiDeskRoutes = new Hono<{
   Bindings: Env;
@@ -50,8 +51,18 @@ aiDeskRoutes.post('/desk', optionalAuth, async (c) => {
   const user = c.get('user');
   const profile = c.get('profile');
 
-  // Entitlement enforcement
+  // Entitlement & runtime kill-switch enforcement
   if (reqData.mode === 'deep') {
+    const flags = await getRuntimeFlags(c.env);
+    if (!flags.ai_deep_desk) {
+      return c.json(
+        {
+          error: 'Deep 4-Agent AI Desk is temporarily paused by administrator.',
+          code: 'FEATURE_DISABLED',
+        },
+        503,
+      );
+    }
     if (!user) {
       return c.json(
         {

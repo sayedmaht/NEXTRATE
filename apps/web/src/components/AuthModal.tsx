@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { Lock, Mail, Sparkles, X } from 'lucide-react';
+import { z } from 'zod';
+import { KeyRound, Loader2, Lock, Mail, Sparkles, X } from 'lucide-react';
+import { toast } from 'sonner';
 import { getSupabaseClient, initSupabase } from '../lib/supabase';
 
 interface AuthModalProps {
@@ -9,6 +11,20 @@ interface AuthModalProps {
   onClose: () => void;
   onSuccess: () => void;
 }
+
+const AuthFormSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address'),
+  password: z
+    .string()
+    .min(6, 'Password must be at least 6 characters'),
+});
+
+const TotpSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Enter the 6-digit authenticator code'),
+});
 
 export function AuthModal({
   open,
@@ -20,14 +36,38 @@ export function AuthModal({
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<{
+    email?: string;
+    password?: string;
+    totp?: string;
+  }>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // 2FA TOTP step state
+  const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
+  const [totpCode, setTotpCode] = useState('');
 
   if (!open) return null;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    setError(null);
+    setNotice(null);
+
+    const parsed = AuthFormSchema.safeParse({ email, password });
+    if (!parsed.success) {
+      const nextErrs: { email?: string; password?: string } = {};
+      for (const issue of parsed.error.issues) {
+        if (issue.path[0] === 'email') nextErrs.email = issue.message;
+        if (issue.path[0] === 'password') nextErrs.password = issue.message;
+      }
+      setFieldErrors(nextErrs);
+      return;
+    }
+    setFieldErrors({});
+
     const sb = getSupabaseClient() ?? (await initSupabase());
     if (!sb) {
       setError(
@@ -37,30 +77,75 @@ export function AuthModal({
     }
 
     setLoading(true);
-    setError(null);
-    setNotice(null);
-
     try {
       if (mode === 'signin') {
         const { error: signInErr } = await sb.auth.signInWithPassword({
-          email,
-          password,
+          email: parsed.data.email,
+          password: parsed.data.password,
         });
         if (signInErr) throw signInErr;
+
+        // Check whether user has 2FA (AAL2) enrolled
+        const { data: aal } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+        if (aal && aal.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') {
+          const { data: factors } = await sb.auth.mfa.listFactors();
+          const verifiedTotp = factors?.totp?.find((f) => f.status === 'verified');
+          if (verifiedTotp) {
+            setMfaFactorId(verifiedTotp.id);
+            setTotpCode('');
+            setLoading(false);
+            return;
+          }
+        }
+
+        toast.success(`Signed in as ${parsed.data.email}`);
         onSuccess();
         onClose();
       } else {
         const { error: signUpErr } = await sb.auth.signUp({
-          email,
-          password,
+          email: parsed.data.email,
+          password: parsed.data.password,
         });
         if (signUpErr) throw signUpErr;
         setNotice(
           'Account created! Check your email to confirm, or sign in directly if email confirmation is disabled.',
         );
+        toast.success('Account created successfully');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleTotpSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const parsed = TotpSchema.safeParse({ code: totpCode });
+    if (!parsed.success) {
+      setFieldErrors({ totp: parsed.error.issues[0]?.message });
+      return;
+    }
+    setFieldErrors({});
+    const sb = getSupabaseClient();
+    if (!sb || !mfaFactorId) return;
+
+    setLoading(true);
+    setError(null);
+    try {
+      const { error: verifyErr } = await sb.auth.mfa.challengeAndVerify({
+        factorId: mfaFactorId,
+        code: parsed.data.code,
+      });
+      if (verifyErr) throw verifyErr;
+
+      toast.success('2FA verified — signed in');
+      setMfaFactorId(null);
+      setTotpCode('');
+      onSuccess();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Invalid 2FA code');
     } finally {
       setLoading(false);
     }
@@ -93,116 +178,202 @@ export function AuthModal({
           <span>NextRate Cloud Sync</span>
         </div>
 
-        <h2 className="font-display mt-3 text-2xl font-bold text-[#1A1A1A]">
-          {mode === 'signin' ? 'Sign In to NextRate AI' : 'Create Free Account'}
-        </h2>
-        <p className="mt-1 text-xs font-medium text-[#52525B]">
-          {reason ??
-            'Sync your Watchlist, Price Alerts, Saved AI Reports, and Pro plan across web & Android.'}
-        </p>
+        {mfaFactorId ? (
+          <>
+            <h2 className="font-display mt-3 text-2xl font-bold text-[#1A1A1A]">
+              2FA Verification Required
+            </h2>
+            <p className="mt-1 text-xs font-medium text-[#52525B]">
+              Enter the 6-digit code from your authenticator app to finish
+              signing in.
+            </p>
+            <form onSubmit={handleTotpSubmit} className="mt-5 space-y-3">
+              <div>
+                <div className="relative">
+                  <KeyRound className="absolute left-3 top-2.5 h-4 w-4 text-[#52525B]" />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={totpCode}
+                    onChange={(e) => {
+                      setTotpCode(e.target.value);
+                      setFieldErrors({});
+                    }}
+                    placeholder="123456"
+                    className={`neu-input w-full py-2 pl-9 pr-3 text-center text-base font-bold tracking-widest tabular-nums ${
+                      fieldErrors.totp ? 'border-[#DC2626]' : ''
+                    }`}
+                  />
+                </div>
+                {fieldErrors.totp && (
+                  <p className="mt-1 text-[11px] font-bold text-[#DC2626]">
+                    {fieldErrors.totp}
+                  </p>
+                )}
+              </div>
 
-        {!supabaseReady && (
-          <div className="mt-4 border-2 border-[#1A1A1A] bg-[#FEF08A] p-3 text-xs font-bold text-[#1A1A1A]">
-            Guest mode is active. Ensure <code>SUPABASE_URL</code> and{' '}
-            <code>SUPABASE_ANON_KEY</code> (Publishable / anon public key) are
-            set in Cloudflare Worker Variables to enable sign-in.
-          </div>
+              {error && (
+                <p className="border-2 border-[#1A1A1A] bg-[#FFE4E6] px-3 py-2 text-xs font-bold text-[#BE123C]">
+                  {error}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="neu-btn flex w-full items-center justify-center gap-2 bg-[#3B82F6] py-2.5 text-sm font-bold uppercase text-white disabled:opacity-50"
+              >
+                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>Verify 2FA Code</span>
+              </button>
+            </form>
+          </>
+        ) : (
+          <>
+            <h2 className="font-display mt-3 text-2xl font-bold text-[#1A1A1A]">
+              {mode === 'signin'
+                ? 'Sign In to NextRate AI'
+                : 'Create Free Account'}
+            </h2>
+            <p className="mt-1 text-xs font-medium text-[#52525B]">
+              {reason ??
+                'Sync your Watchlist, Price Alerts, Saved AI Reports, and Pro plan across web & Android.'}
+            </p>
+
+            {!supabaseReady && (
+              <div className="mt-4 border-2 border-[#1A1A1A] bg-[#FEF08A] p-3 text-xs font-bold text-[#1A1A1A]">
+                Guest mode is active. Ensure <code>SUPABASE_URL</code> and{' '}
+                <code>SUPABASE_ANON_KEY</code> are set in Cloudflare Worker
+                Variables to enable sign-in.
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase text-[#1A1A1A]">
+                  Email
+                </label>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-2.5 h-4 w-4 text-[#52525B]" />
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      setFieldErrors((prev) => ({ ...prev, email: undefined }));
+                    }}
+                    placeholder="trader@example.com"
+                    className={`neu-input w-full py-2 pl-9 pr-3 text-sm font-medium ${
+                      fieldErrors.email ? 'border-[#DC2626]' : ''
+                    }`}
+                  />
+                </div>
+                {fieldErrors.email && (
+                  <p className="mt-1 text-[11px] font-bold text-[#DC2626]">
+                    {fieldErrors.email}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase text-[#1A1A1A]">
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock className="absolute left-3 top-2.5 h-4 w-4 text-[#52525B]" />
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        password: undefined,
+                      }));
+                    }}
+                    placeholder="••••••••"
+                    className={`neu-input w-full py-2 pl-9 pr-3 text-sm font-medium ${
+                      fieldErrors.password ? 'border-[#DC2626]' : ''
+                    }`}
+                  />
+                </div>
+                {fieldErrors.password && (
+                  <p className="mt-1 text-[11px] font-bold text-[#DC2626]">
+                    {fieldErrors.password}
+                  </p>
+                )}
+              </div>
+
+              {error && (
+                <p className="border-2 border-[#1A1A1A] bg-[#FFE4E6] px-3 py-2 text-xs font-bold text-[#BE123C]">
+                  {error}
+                </p>
+              )}
+              {notice && (
+                <p className="border-2 border-[#1A1A1A] bg-[#DCFCE7] px-3 py-2 text-xs font-bold text-[#15803D]">
+                  {notice}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading || !supabaseReady}
+                className="neu-btn flex w-full items-center justify-center gap-2 bg-[#3B82F6] py-2.5 text-sm font-bold uppercase text-white disabled:opacity-50"
+              >
+                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>
+                  {loading
+                    ? 'Authenticating…'
+                    : mode === 'signin'
+                      ? 'Sign In'
+                      : 'Create Account'}
+                </span>
+              </button>
+            </form>
+
+            <button
+              type="button"
+              disabled={!supabaseReady || loading}
+              onClick={handleGoogleLogin}
+              className="neu-btn mt-3 w-full bg-[#FFFFFF] py-2.5 text-xs font-bold uppercase text-[#1A1A1A] disabled:opacity-50"
+            >
+              Continue with Google
+            </button>
+
+            <div className="mt-4 text-center text-xs font-medium text-[#52525B]">
+              {mode === 'signin' ? (
+                <>
+                  New to NextRate AI?{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('signup');
+                      setFieldErrors({});
+                    }}
+                    className="font-bold text-[#3B82F6] underline"
+                  >
+                    Create account
+                  </button>
+                </>
+              ) : (
+                <>
+                  Already have an account?{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('signin');
+                      setFieldErrors({});
+                    }}
+                    className="font-bold text-[#3B82F6] underline"
+                  >
+                    Sign in
+                  </button>
+                </>
+              )}
+            </div>
+          </>
         )}
-
-        <form onSubmit={handleSubmit} className="mt-5 space-y-3">
-          <div>
-            <label className="mb-1 block text-xs font-bold uppercase text-[#1A1A1A]">
-              Email
-            </label>
-            <div className="relative">
-              <Mail className="absolute left-3 top-2.5 h-4 w-4 text-[#52525B]" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="trader@example.com"
-                className="neu-input w-full py-2 pl-9 pr-3 text-sm font-medium"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold uppercase text-[#1A1A1A]">
-              Password
-            </label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-2.5 h-4 w-4 text-[#52525B]" />
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="neu-input w-full py-2 pl-9 pr-3 text-sm font-medium"
-              />
-            </div>
-          </div>
-
-          {error && (
-            <p className="border-2 border-[#1A1A1A] bg-[#FFE4E6] px-3 py-2 text-xs font-bold text-[#BE123C]">
-              {error}
-            </p>
-          )}
-          {notice && (
-            <p className="border-2 border-[#1A1A1A] bg-[#DCFCE7] px-3 py-2 text-xs font-bold text-[#15803D]">
-              {notice}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading || !supabaseReady}
-            className="neu-btn w-full bg-[#3B82F6] py-2.5 text-sm font-bold uppercase text-white disabled:opacity-50"
-          >
-            {loading
-              ? 'Authenticating…'
-              : mode === 'signin'
-                ? 'Sign In'
-                : 'Create Account'}
-          </button>
-        </form>
-
-        <button
-          type="button"
-          disabled={!supabaseReady}
-          onClick={handleGoogleLogin}
-          className="neu-btn mt-3 w-full bg-[#FFFFFF] py-2.5 text-xs font-bold uppercase text-[#1A1A1A] disabled:opacity-50"
-        >
-          Continue with Google
-        </button>
-
-        <div className="mt-4 text-center text-xs font-medium text-[#52525B]">
-          {mode === 'signin' ? (
-            <>
-              New to NextRate AI?{' '}
-              <button
-                type="button"
-                onClick={() => setMode('signup')}
-                className="font-bold text-[#3B82F6] underline"
-              >
-                Create account
-              </button>
-            </>
-          ) : (
-            <>
-              Already have an account?{' '}
-              <button
-                type="button"
-                onClick={() => setMode('signin')}
-                className="font-bold text-[#3B82F6] underline"
-              >
-                Sign in
-              </button>
-            </>
-          )}
-        </div>
       </div>
     </div>
   );

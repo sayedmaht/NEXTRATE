@@ -1,6 +1,8 @@
 import {
   ChatResponseSchema,
   CreateOrderResponseSchema,
+  DEFAULT_FEATURE_FLAGS,
+  FeatureFlagsSchema,
   KlinesResponseSchema,
   OddsResponseSchema,
   SSEEventSchema,
@@ -10,6 +12,8 @@ import {
   type CreateOrderResponse,
   type CrowdOdd,
   type DeskRequest,
+  type FeatureFlagKey,
+  type FeatureFlags,
   type KlinesResponse,
   type SSEEvent,
   type Timeframe,
@@ -203,4 +207,41 @@ export async function verifyRazorpayPayment(
   }
 
   return VerifyPaymentResponseSchema.parse(await res.json());
+}
+
+export async function fetchRuntimeFlags(): Promise<FeatureFlags> {
+  try {
+    const res = await fetch(apiUrl('/api/config/flags'), {
+      cache: 'no-store',
+    });
+    if (!res.ok) return DEFAULT_FEATURE_FLAGS;
+    const json = (await res.json()) as { flags?: unknown };
+    const parsed = FeatureFlagsSchema.safeParse(json.flags);
+    return parsed.success ? parsed.data : DEFAULT_FEATURE_FLAGS;
+  } catch {
+    return DEFAULT_FEATURE_FLAGS;
+  }
+}
+
+export async function updateAdminFlag(
+  key: FeatureFlagKey,
+  enabled: boolean,
+  accessToken: string,
+): Promise<FeatureFlags> {
+  const res = await fetch(apiUrl('/api/admin/flags'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ key, enabled }),
+  });
+
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(err?.error ?? `Flag update failed (${res.status})`);
+  }
+
+  const json = (await res.json()) as { flags?: unknown };
+  return FeatureFlagsSchema.parse(json.flags);
 }

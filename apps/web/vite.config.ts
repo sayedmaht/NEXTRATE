@@ -9,7 +9,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      manifest: false, // Served from public/manifest.webmanifest
+      manifest: false,
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         cleanupOutdatedCaches: true,
@@ -21,7 +21,8 @@ export default defineConfig({
             handler: 'NetworkOnly',
           },
           {
-            urlPattern: /^https:\/\/([^.]+\.)?(binance\.vision|coinbase\.com|jsdelivr\.net|currency-api\.pages\.dev|polymarket\.com|supabase\.co|razorpay\.com)\/.*/i,
+            urlPattern:
+              /^https:\/\/([^.]+\.)?(binance\.vision|coinbase\.com|jsdelivr\.net|currency-api\.pages\.dev|polymarket\.com|supabase\.co|razorpay\.com|sentry\.io)\/.*/i,
             handler: 'NetworkOnly',
           },
         ],
@@ -40,6 +41,16 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
-    chunkSizeWarningLimit: 900,
+    chunkSizeWarningLimit: 600,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          charts: ['lightweight-charts'],
+          quant: ['trading-signals'],
+          supabase: ['@supabase/supabase-js'],
+          'ui-vendor': ['lenis', 'sonner', 'lucide-react'],
+        },
+      },
+    },
   },
 });

@@ -1,32 +1,39 @@
 const encoder = new TextEncoder();
 
-async function hmacSha256Hex(secret: string, payload: string): Promise<string> {
+function hexToBytes(hex: string): Uint8Array | null {
+  const clean = hex.trim().toLowerCase();
+  if (!clean || clean.length % 2 !== 0 || !/^[0-9a-f]+$/.test(clean)) {
+    return null;
+  }
+  const bytes = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < clean.length; i += 2) {
+    bytes[i / 2] = parseInt(clean.slice(i, i + 2), 16);
+  }
+  return bytes;
+}
+
+async function verifyHmacSha256Hex(
+  secret: string,
+  payload: string,
+  signatureHex: string,
+): Promise<boolean> {
+  const sigBytes = hexToBytes(signatureHex);
+  if (!sigBytes) return false;
+
   const key = await crypto.subtle.importKey(
     'raw',
     encoder.encode(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
-    ['sign'],
+    ['verify'],
   );
 
-  const signature = await crypto.subtle.sign(
+  return crypto.subtle.verify(
     'HMAC',
     key,
+    sigBytes,
     encoder.encode(payload),
   );
-
-  return Array.from(new Uint8Array(signature))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
-
-function timingSafeEqualHex(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let mismatch = 0;
-  for (let i = 0; i < a.length; i++) {
-    mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return mismatch === 0;
 }
 
 export async function verifyRazorpayPaymentSignature(params: {
@@ -35,11 +42,11 @@ export async function verifyRazorpayPaymentSignature(params: {
   signature: string;
   keySecret: string;
 }): Promise<boolean> {
-  const expected = await hmacSha256Hex(
+  return verifyHmacSha256Hex(
     params.keySecret,
     `${params.orderId}|${params.paymentId}`,
+    params.signature,
   );
-  return timingSafeEqualHex(expected, params.signature.trim().toLowerCase());
 }
 
 export async function verifyRazorpayWebhookSignature(params: {
@@ -47,10 +54,10 @@ export async function verifyRazorpayWebhookSignature(params: {
   signatureHeader: string;
   webhookSecret: string;
 }): Promise<boolean> {
-  const expected = await hmacSha256Hex(params.webhookSecret, params.rawBody);
-  return timingSafeEqualHex(
-    expected,
-    params.signatureHeader.trim().toLowerCase(),
+  return verifyHmacSha256Hex(
+    params.webhookSecret,
+    params.rawBody,
+    params.signatureHeader,
   );
 }
 

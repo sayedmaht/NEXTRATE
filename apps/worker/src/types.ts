@@ -5,6 +5,7 @@ export interface Env {
   ASSETS?: Fetcher;
 
   // Public vars from wrangler.toml
+  ENVIRONMENT?: string;
   GROQ_DEEP_MODEL: string;
   GROQ_FAST_MODEL: string;
   GROQ_FALLBACK_MODEL: string;
@@ -18,6 +19,7 @@ export interface Env {
   RAZORPAY_KEY_ID?: string;
   RAZORPAY_KEY_SECRET?: string;
   RAZORPAY_WEBHOOK_SECRET?: string;
+  SENTRY_DSN?: string;
 }
 
 export interface AuthUser {

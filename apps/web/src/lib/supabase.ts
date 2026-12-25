@@ -228,6 +228,13 @@ export async function fetchSavedReports(
     .map((r) => r.data);
 }
 
+export async function deleteSavedReport(id: string): Promise<boolean> {
+  const sb = getSupabaseClient();
+  if (!sb) return false;
+  const { error } = await sb.from('saved_reports').delete().eq('id', id);
+  return !error;
+}
+
 export async function saveDeskReportToCloud(
   userId: string,
   report: DeskReport,

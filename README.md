@@ -98,6 +98,20 @@ npx wrangler pages deploy apps/web/dist --project-name=nextrate-ai
 
 ---
 
+## Production Hardening, Pooling & Release Flow
+
+### Supabase Connection Pooling (Supavisor)
+- Both `apps/worker` and `apps/web` communicate with Supabase **exclusively over Supabase's HTTP PostgREST API** (which routes automatically through Supavisor connection pooling). **Never** open raw TCP PostgreSQL connections from Cloudflare Workers.
+- If you run future backend scripts or migrations from Node/CI against PostgreSQL directly, always use Supabase's **Supavisor Transaction Pooler** on **port `6543`** (`?pgbouncer=true`) rather than direct session connections on port `5432`.
+
+### Staging → Production Release Flow
+1. Develop and push changes to the **`staging`** branch (or open a PR targeting `staging`).
+2. GitHub Actions ([ci.yml](.github/workflows/ci.yml)) runs `npm run typecheck`, `npm run build`, `wrangler deploy --dry-run`, `wrangler deploy --env staging --dry-run`, and `npm run audit`.
+3. Deploy/verify on the staging Worker (`nextrate-api-staging`, `npm run deploy:staging`) and Cloudflare Pages preview URL before merging `staging -> main`.
+4. Production Worker (`nextrate`) deploys from `main` with separate secrets (`wrangler secret put ...`) and live Razorpay/Groq keys.
+
+---
+
 ## Android Bubblewrap APK (`com.example.nextrate`)
 
 1. Install Bubblewrap CLI:

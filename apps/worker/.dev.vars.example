@@ -10,3 +10,6 @@ SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
 RAZORPAY_KEY_ID=rzp_test_your_key_id
 RAZORPAY_KEY_SECRET=your_razorpay_key_secret
 RAZORPAY_WEBHOOK_SECRET=your_razorpay_webhook_secret
+
+# Optional Sentry DSN for server error forwarding
+SENTRY_DSN=

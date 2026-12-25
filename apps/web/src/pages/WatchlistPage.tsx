@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { z } from 'zod';
 import {
   DEFAULT_CRYPTO_PAIRS,
   type PriceAlert,
@@ -11,6 +12,7 @@ import {
   Bell,
   Bookmark,
   FileText,
+  Loader2,
   Lock,
   Plus,
   Trash2,
@@ -25,14 +27,27 @@ interface WatchlistPageProps {
   savedReports: SavedReportRow[];
   onRequireAuth: (reason: string) => void;
   onSelectPairForChart: (symbol: string) => void;
-  onRemoveWatchlist: (id: string) => void;
+  onRemoveWatchlist: (item: WatchlistItem) => void;
   onCreateAlert: (params: {
     symbol: string;
     targetPrice: number;
     direction: 'above' | 'below';
   }) => Promise<void>;
-  onDeleteAlert: (id: string) => void;
+  onDeleteAlert: (alert: PriceAlert) => void;
+  onDeleteReport: (report: SavedReportRow) => void;
 }
+
+const PriceAlertFormSchema = z.object({
+  symbol: z.string().min(2),
+  direction: z.enum(['above', 'below']),
+  targetPrice: z
+    .string()
+    .trim()
+    .refine((v) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0;
+    }, 'Target price must be greater than 0'),
+});
 
 export function WatchlistPage({
   isSignedIn,
@@ -46,12 +61,14 @@ export function WatchlistPage({
   onRemoveWatchlist,
   onCreateAlert,
   onDeleteAlert,
+  onDeleteReport,
 }: WatchlistPageProps) {
   const [alertSymbol, setAlertSymbol] = useState('BTCUSDT');
   const [alertPrice, setAlertPrice] = useState('');
   const [alertDirection, setAlertDirection] = useState<'above' | 'below'>(
     'above',
   );
+  const [alertError, setAlertError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   if (!isSignedIn) {
@@ -83,14 +100,25 @@ export function WatchlistPage({
 
   const handleAlertSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const numeric = Number(alertPrice);
-    if (!Number.isFinite(numeric) || numeric <= 0) return;
+    const parsed = PriceAlertFormSchema.safeParse({
+      symbol: alertSymbol,
+      direction: alertDirection,
+      targetPrice: alertPrice,
+    });
+    if (!parsed.success) {
+      setAlertError(
+        parsed.error.issues[0]?.message ?? 'Target price must be greater than 0',
+      );
+      return;
+    }
+
+    setAlertError(null);
     setSubmitting(true);
     try {
       await onCreateAlert({
-        symbol: alertSymbol,
-        targetPrice: numeric,
-        direction: alertDirection,
+        symbol: parsed.data.symbol,
+        targetPrice: Number(parsed.data.targetPrice),
+        direction: parsed.data.direction,
       });
       setAlertPrice('');
     } finally {
@@ -158,8 +186,9 @@ export function WatchlistPage({
                     </div>
                     <button
                       type="button"
-                      onClick={() => onRemoveWatchlist(item.id)}
+                      onClick={() => onRemoveWatchlist(item)}
                       className="neu-btn bg-[#FFE4E6] p-1.5 text-[#BE123C]"
+                      aria-label={`Remove ${item.symbol} from watchlist`}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -179,51 +208,63 @@ export function WatchlistPage({
           </h3>
         </div>
 
-        <form
-          onSubmit={handleAlertSubmit}
-          className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-4"
-        >
-          <select
-            value={alertSymbol}
-            onChange={(e) => setAlertSymbol(e.target.value)}
-            className="neu-input px-2.5 py-2 text-xs font-bold"
-          >
-            {DEFAULT_CRYPTO_PAIRS.map((p) => (
-              <option key={p.symbol} value={p.symbol}>
-                {p.symbol}
-              </option>
-            ))}
-          </select>
+        <form onSubmit={handleAlertSubmit} noValidate className="mt-4">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+            <select
+              value={alertSymbol}
+              onChange={(e) => setAlertSymbol(e.target.value)}
+              className="neu-input px-2.5 py-2 text-xs font-bold"
+            >
+              {DEFAULT_CRYPTO_PAIRS.map((p) => (
+                <option key={p.symbol} value={p.symbol}>
+                  {p.symbol}
+                </option>
+              ))}
+            </select>
 
-          <select
-            value={alertDirection}
-            onChange={(e) =>
-              setAlertDirection(e.target.value as 'above' | 'below')
-            }
-            className="neu-input px-2.5 py-2 text-xs font-bold"
-          >
-            <option value="above">Crosses Above</option>
-            <option value="below">Drops Below</option>
-          </select>
+            <select
+              value={alertDirection}
+              onChange={(e) =>
+                setAlertDirection(e.target.value as 'above' | 'below')
+              }
+              className="neu-input px-2.5 py-2 text-xs font-bold"
+            >
+              <option value="above">Crosses Above</option>
+              <option value="below">Drops Below</option>
+            </select>
 
-          <input
-            type="number"
-            step="any"
-            required
-            value={alertPrice}
-            onChange={(e) => setAlertPrice(e.target.value)}
-            placeholder="Target USD"
-            className="neu-input px-3 py-2 text-xs font-bold tabular-nums"
-          />
+            <input
+              type="number"
+              step="any"
+              value={alertPrice}
+              onChange={(e) => {
+                setAlertPrice(e.target.value);
+                setAlertError(null);
+              }}
+              placeholder="Target USD"
+              className={`neu-input px-3 py-2 text-xs font-bold tabular-nums ${
+                alertError ? 'border-[#DC2626]' : ''
+              }`}
+            />
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="neu-btn inline-flex items-center justify-center gap-1 bg-[#3B82F6] px-3 py-2 text-xs font-bold uppercase text-white"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Set Alert</span>
-          </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="neu-btn inline-flex items-center justify-center gap-1 bg-[#3B82F6] px-3 py-2 text-xs font-bold uppercase text-white disabled:opacity-50"
+            >
+              {submitting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Plus className="h-3.5 w-3.5" />
+              )}
+              <span>Set Alert</span>
+            </button>
+          </div>
+          {alertError && (
+            <p className="mt-1.5 text-[11px] font-bold text-[#DC2626]">
+              {alertError}
+            </p>
+          )}
         </form>
 
         <div className="mt-4 space-y-2">
@@ -255,8 +296,9 @@ export function WatchlistPage({
                 </div>
                 <button
                   type="button"
-                  onClick={() => onDeleteAlert(a.id)}
+                  onClick={() => onDeleteAlert(a)}
                   className="p-1 text-[#BE123C] hover:underline"
+                  aria-label="Delete price alert"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -284,20 +326,31 @@ export function WatchlistPage({
             {savedReports.map((r) => (
               <div
                 key={r.id}
-                className="border-2 border-[#1A1A1A] bg-[#FFF8E7] p-3.5 shadow-[3px_3px_0_#1A1A1A]"
+                className="flex items-start justify-between gap-2 border-2 border-[#1A1A1A] bg-[#FFF8E7] p-3.5 shadow-[3px_3px_0_#1A1A1A]"
               >
-                <div className="flex items-center justify-between text-xs font-bold">
-                  <span className="text-[#1A1A1A]">
-                    {r.symbol} ({r.timeframe})
-                  </span>
-                  <span className="border border-[#1A1A1A] bg-[#FACC15] px-2 py-0.5 text-[10px] text-[#1A1A1A]">
-                    {r.bias} • {r.conviction}%
-                  </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                    <span className="text-[#1A1A1A]">
+                      {r.symbol} ({r.timeframe})
+                    </span>
+                    <span className="border border-[#1A1A1A] bg-[#FACC15] px-2 py-0.5 text-[10px] text-[#1A1A1A]">
+                      {r.bias} • {r.conviction}%
+                    </span>
+                  </div>
+                  <p className="mt-2 text-[11px] font-medium text-[#52525B]">
+                    {new Date(r.created_at).toLocaleString()}
+                    {r.safety_mode ? ' • Safety Mode Triggered' : ''}
+                  </p>
                 </div>
-                <p className="mt-2 text-[11px] font-medium text-[#52525B]">
-                  {new Date(r.created_at).toLocaleString()}
-                  {r.safety_mode ? ' • Safety Mode Triggered' : ''}
-                </p>
+
+                <button
+                  type="button"
+                  onClick={() => onDeleteReport(r)}
+                  className="p-1 text-[#BE123C] hover:underline"
+                  aria-label="Delete saved report"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
               </div>
             ))}
           </div>
