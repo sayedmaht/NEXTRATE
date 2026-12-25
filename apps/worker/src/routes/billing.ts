@@ -72,6 +72,16 @@ async function recordSubscriptionRow(
 }
 
 billingRoutes.post('/create-order', requireAuth, async (c) => {
+  if (c.get('isAdmin') || c.get('profile')?.is_admin) {
+    return c.json(
+      {
+        alreadyUnlocked: true,
+        reason: 'admin',
+      },
+      200,
+    );
+  }
+
   const flags = await getRuntimeFlags(c.env);
   if (!flags.razorpay_billing) {
     return c.json(

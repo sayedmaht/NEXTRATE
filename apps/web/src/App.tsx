@@ -10,18 +10,15 @@ import {
 import Lenis from 'lenis';
 import { Toaster, toast } from 'sonner';
 import {
-  DEFAULT_CRYPTO_PAIRS,
   DEFAULT_FEATURE_FLAGS,
   type Candle,
   type CrowdOdd,
   type DeskMode,
   type DeskReport,
-  type DynamicTickerItem,
   type FeatureFlags,
-  type FiatRates,
+  type PortfolioHolding,
   type PriceAlert,
   type SavedReportRow,
-  type Ticker,
   type Timeframe,
   type UserProfile,
   type WatchlistItem,
@@ -29,8 +26,10 @@ import {
 import {
   AlertTriangle,
   ArrowLeftRight,
+  BookOpen,
   Bookmark,
   Bot,
+  Briefcase,
   CandlestickChart,
   Crown,
   LayoutDashboard,
@@ -45,10 +44,10 @@ import type { DeskStreamState } from './components/AiMarketDesk';
 import { BottomGlassNav, type NavTab } from './components/BottomGlassNav';
 import { ConnectionBadge } from './components/ConnectionBadge';
 import type { ThemeMode } from './components/SecuritySettingsModal';
+import { useMarket } from './context/MarketContext';
 import {
   fetchCrowdOdds,
   fetchKlines,
-  fetchMarketTickers,
   fetchRuntimeFlags,
   streamAiDesk,
 } from './lib/apiClient';
@@ -57,17 +56,16 @@ import {
   hasProOrAdminAccess,
   incrementGuestQuickScansToday,
 } from './lib/entitlements';
-import {
-  buildAssetCatalog,
-  convertUniversalAmount,
-  fetchFiatRates,
-} from './lib/fiatEngine';
+import { convertUniversalAmount } from './lib/fiatEngine';
 import { computeQuantTelemetry } from './lib/quantEngine';
 import {
   addToWatchlist,
+  createPortfolioHolding,
   createPriceAlert,
+  deletePortfolioHolding,
   deletePriceAlert,
   deleteSavedReport,
+  fetchPortfolioHoldings,
   fetchPriceAlerts,
   fetchSavedReports,
   fetchUserProfile,
@@ -78,7 +76,7 @@ import {
   removeFromWatchlist,
   saveDeskReportToCloud,
 } from './lib/supabase';
-import { marketStream, type ConnectionTelemetry } from './lib/wsManager';
+import { marketStream } from './lib/wsManager';
 
 // Code-split pages & heavy modals/drawers
 const DashboardPage = lazy(() =>
@@ -92,6 +90,9 @@ const MarketsPage = lazy(() =>
 );
 const ChartAiPage = lazy(() =>
   import('./pages/ChartAiPage').then((m) => ({ default: m.ChartAiPage })),
+);
+const PortfolioPage = lazy(() =>
+  import('./pages/PortfolioPage').then((m) => ({ default: m.PortfolioPage })),
 );
 const WatchlistPage = lazy(() =>
   import('./pages/WatchlistPage').then((m) => ({ default: m.WatchlistPage })),
@@ -149,10 +150,21 @@ function PageSkeleton() {
 }
 
 export function App() {
+  const {
+    tickers,
+    cryptoCatalog,
+    fiatRates,
+    fiatRefreshing,
+    assetCatalog,
+    connTelemetry,
+    refreshFiat,
+  } = useMarket();
+
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [activeSymbol, setActiveSymbol] = useState('BTCUSDT');
   const [timeframe, setTimeframe] = useState<Timeframe>('15m');
   const [globalSearch, setGlobalSearch] = useState('');
+  const playbookSectionRef = useRef<HTMLDivElement>(null);
 
   // Theme preference persisted in localStorage
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -186,15 +198,17 @@ export function App() {
   const [fromCode, setFromCode] = useState('BTC');
   const [toCode, setToCode] = useState('INR');
 
-  // Live market state
-  const [tickers, setTickers] = useState<Record<string, Ticker>>({});
-  const [cryptoCatalog, setCryptoCatalog] = useState<DynamicTickerItem[]>([]);
-  const [connTelemetry, setConnTelemetry] = useState<ConnectionTelemetry>(
-    marketStream.getTelemetry(),
-  );
-  const prevStreamStateRef = useRef<ConnectionTelemetry['state']>('reconnecting');
-  const [fiatRates, setFiatRates] = useState<FiatRates | null>(null);
-  const [fiatRefreshing, setFiatRefreshing] = useState(false);
+  // Failover toast notification
+  const prevStreamStateRef = useRef(connTelemetry.state);
+  useEffect(() => {
+    if (
+      prevStreamStateRef.current !== 'failover' &&
+      connTelemetry.state === 'failover'
+    ) {
+      toast.warning('Switched to failover WebSocket/polling stream');
+    }
+    prevStreamStateRef.current = connTelemetry.state;
+  }, [connTelemetry.state]);
 
   // Chart candles
   const [candles, setCandles] = useState<Candle[]>([]);
@@ -227,6 +241,7 @@ export function App() {
   const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
   const [alerts, setAlerts] = useState<PriceAlert[]>([]);
   const [savedReports, setSavedReports] = useState<SavedReportRow[]>([]);
+  const [holdings, setHoldings] = useState<PortfolioHolding[]>([]);
   const [savingReport, setSavingReport] = useState(false);
   const [savedReportSuccess, setSavedReportSuccess] = useState(false);
 
@@ -252,66 +267,6 @@ export function App() {
       lenis.destroy();
     };
   }, []);
-
-  // Start WebSocket manager + failover toast
-  useEffect(() => {
-    marketStream.start();
-    const unsubTickers = marketStream.subscribeTickers(setTickers);
-    const unsubTelemetry = marketStream.subscribeTelemetry((next) => {
-      setConnTelemetry(next);
-      if (
-        prevStreamStateRef.current !== 'failover' &&
-        next.state === 'failover'
-      ) {
-        toast.warning('Switched to Coinbase failover WebSocket stream');
-      }
-      prevStreamStateRef.current = next.state;
-    });
-    return () => {
-      unsubTickers();
-      unsubTelemetry();
-      marketStream.stop();
-    };
-  }, []);
-
-  // Fiat engine loader + dynamic 250+ crypto tickers loader
-  const refreshFiat = useCallback(async () => {
-    setFiatRefreshing(true);
-    try {
-      const rates = await fetchFiatRates();
-      setFiatRates(rates);
-    } catch {
-      // Keep previous rates if offline
-    } finally {
-      setFiatRefreshing(false);
-    }
-  }, []);
-
-  const refreshMarketCatalog = useCallback(async () => {
-    try {
-      const res = await fetchMarketTickers();
-      setCryptoCatalog(res.tickers);
-      marketStream.seedTickers(res.tickers);
-    } catch {
-      // Fallback gracefully to WS + starter pairs
-    }
-  }, []);
-
-  useEffect(() => {
-    void refreshFiat();
-    void refreshMarketCatalog();
-    const fiatTimer = setInterval(() => void refreshFiat(), 180_000);
-    const catalogTimer = setInterval(() => void refreshMarketCatalog(), 60_000);
-    return () => {
-      clearInterval(fiatTimer);
-      clearInterval(catalogTimer);
-    };
-  }, [refreshFiat, refreshMarketCatalog]);
-
-  const assetCatalog = useMemo(
-    () => buildAssetCatalog({ tickers, cryptoCatalog, fiatRates }),
-    [tickers, cryptoCatalog, fiatRates],
-  );
 
   // Candles loader + live candle subscription
   useEffect(() => {
@@ -391,16 +346,18 @@ export function App() {
   // Supabase Auth & Cloud state sync
   const syncCloudData = useCallback(
     async (uid: string, token?: string | null) => {
-      const [prof, wl, al, rep] = await Promise.all([
+      const [prof, wl, al, rep, hold] = await Promise.all([
         fetchUserProfile(uid, token),
         fetchWatchlist(uid),
         fetchPriceAlerts(uid),
         fetchSavedReports(uid),
+        fetchPortfolioHoldings(uid),
       ]);
       setProfile(prof);
       setWatchlist(wl);
       setAlerts(al);
       setSavedReports(rep);
+      setHoldings(hold);
     },
     [],
   );
@@ -435,6 +392,7 @@ export function App() {
           setWatchlist([]);
           setAlerts([]);
           setSavedReports([]);
+          setHoldings([]);
         }
       });
 
@@ -453,6 +411,17 @@ export function App() {
     return computeQuantTelemetry(activeSymbol, timeframe, candles);
   }, [activeSymbol, timeframe, candles]);
 
+  const isAdmin = Boolean(profile?.is_admin);
+  const isPro = hasProOrAdminAccess(profile);
+
+  const openProUpgradeOrAdminInfo = useCallback(() => {
+    if (isAdmin) {
+      toast.success('Admin access active — all Pro features are unlocked');
+      return;
+    }
+    setProModalOpen(true);
+  }, [isAdmin]);
+
   // Stream 4-Agent AI Desk
   const handleRunDesk = async () => {
     if (!telemetry) return;
@@ -465,13 +434,13 @@ export function App() {
     if (deskMode === 'quick') {
       const gate = canUseFeature(profile, 'quick_scan');
       if (!gate.allowed) {
-        setProModalOpen(true);
+        openProUpgradeOrAdminInfo();
         return;
       }
     } else {
       const gate = canUseFeature(profile, 'deep_desk');
       if (!gate.allowed) {
-        setProModalOpen(true);
+        openProUpgradeOrAdminInfo();
         return;
       }
     }
@@ -629,7 +598,7 @@ export function App() {
       return;
     }
     if (!canUseFeature(profile, 'saved_reports').allowed) {
-      setProModalOpen(true);
+      openProUpgradeOrAdminInfo();
       return;
     }
     setSavingReport(true);
@@ -643,6 +612,16 @@ export function App() {
     } finally {
       setSavingReport(false);
     }
+  };
+
+  const handleOpenPlaybook = () => {
+    setActiveTab('chart-ai');
+    setTimeout(() => {
+      playbookSectionRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }, 140);
   };
 
   const handleSignOut = async () => {
@@ -661,8 +640,6 @@ export function App() {
     return unitRate ? { from: fromCode, to: toCode, rate: unitRate } : undefined;
   }, [fromCode, toCode, tickers, fiatRates]);
 
-  const isPro = hasProOrAdminAccess(profile);
-
   const navItems: Array<{
     id: NavTab;
     label: string;
@@ -673,28 +650,42 @@ export function App() {
     { id: 'convert', label: 'Converter', icon: ArrowLeftRight },
     { id: 'markets', label: 'Markets', badge: 'LIVE', icon: TrendingUp },
     { id: 'chart-ai', label: 'Chart & AI', icon: CandlestickChart },
+    { id: 'portfolio', label: 'Portfolio', badge: 'PRO', icon: Briefcase },
     { id: 'watchlist', label: 'Watchlist', icon: Bookmark },
   ];
 
+  const pageTitle =
+    activeTab === 'dashboard'
+      ? 'Dashboard'
+      : activeTab === 'convert'
+        ? 'Converter'
+        : activeTab === 'markets'
+          ? 'Markets'
+          : activeTab === 'chart-ai'
+            ? 'Chart & AI Desk'
+            : activeTab === 'portfolio'
+              ? 'Portfolio'
+              : 'Saved & Alerts';
+
   return (
-    <div className="min-h-screen bg-[#FFFDF7] pb-24 text-[#1A1A1A] lg:pb-10">
+    <div className="min-h-screen overflow-x-hidden bg-[#FFFDF7] pb-24 text-[#1A1A1A] lg:pb-10">
       <Toaster
         position="bottom-center"
         toastOptions={{
           style: {
-            background: 'rgba(18, 22, 31, 0.92)',
-            color: '#F8FAFC',
-            border: '1px solid rgba(255, 255, 255, 0.16)',
-            backdropFilter: 'blur(16px)',
+            background: '#FFFFFF',
+            color: '#111111',
+            border: '2px solid #111111',
+            boxShadow: '4px 4px 0px #111111',
             fontFamily: "'Space Grotesk', sans-serif",
             fontSize: '12px',
-            fontWeight: 600,
+            fontWeight: 700,
           },
         }}
       />
 
       {flags.maintenance_banner && (
-        <div className="flex items-center justify-center gap-2 border-b-[3px] border-[#1A1A1A] bg-[#FACC15] px-4 py-2 text-xs font-bold uppercase text-[#1A1A1A]">
+        <div className="flex items-center justify-center gap-2 border-b-[3px] border-[#1A1A1A] bg-[#FDE047] px-4 py-2 text-xs font-bold uppercase text-[#111111]">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>
             Scheduled maintenance active — live prices continue streaming while
@@ -704,26 +695,26 @@ export function App() {
       )}
 
       <div className="flex min-h-screen">
-        {/* Desktop Sidebar */}
-        <aside className="hidden w-[260px] shrink-0 border-r-[3px] border-[#1A1A1A] bg-[#FFFFFF] lg:flex lg:flex-col lg:justify-between">
+        {/* Slim Desktop Sidebar */}
+        <aside className="hidden w-[220px] shrink-0 border-r-[3px] border-[#111111] bg-[#FFFFFF] lg:flex lg:flex-col lg:justify-between">
           <div>
-            <div className="border-b-[3px] border-[#1A1A1A] bg-[#FACC15] px-5 py-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center border-2 border-[#1A1A1A] bg-[#3B82F6] text-lg font-bold text-white shadow-[3px_3px_0_#1A1A1A]">
+            <div className="border-b-[3px] border-[#111111] bg-[#FDE047] px-4 py-4">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center border-2 border-[#111111] bg-[#0095FF] text-base font-bold text-white shadow-[3px_3px_0_#111111]">
                   ⚡
                 </div>
-                <div>
-                  <div className="font-display text-base font-bold uppercase tracking-tight text-[#1A1A1A]">
+                <div className="min-w-0">
+                  <div className="truncate font-display text-sm font-black uppercase tracking-tight text-[#111111]">
                     NextRate AI
                   </div>
-                  <div className="text-[11px] font-bold uppercase text-[#1A1A1A]/75">
-                    Smart Currency v2.0
+                  <div className="text-[10px] font-bold uppercase text-[#111111]/75">
+                    Terminal v2.5
                   </div>
                 </div>
               </div>
             </div>
 
-            <nav className="space-y-1.5 p-4">
+            <nav className="space-y-1 p-3">
               <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-[#7A7A7A]">
                 Navigation
               </div>
@@ -735,22 +726,24 @@ export function App() {
                     key={item.id}
                     type="button"
                     onClick={() => setActiveTab(item.id)}
-                    className={`flex w-full items-center justify-between border-2 px-3.5 py-2.5 text-xs font-bold uppercase transition ${
+                    className={`flex w-full items-center justify-between border-2 px-3 py-2 text-xs font-bold uppercase transition ${
                       active
-                        ? 'border-[#1A1A1A] bg-[#3B82F6] text-white shadow-[3px_3px_0_#1A1A1A]'
-                        : 'border-transparent text-[#1A1A1A] hover:border-[#1A1A1A] hover:bg-[#FFF8E7]'
+                        ? 'border-[#111111] bg-[#0095FF] text-white shadow-[3px_3px_0_#111111]'
+                        : 'border-transparent text-[#111111] hover:border-[#111111] hover:bg-[#FFF8E7]'
                     }`}
                   >
-                    <span className="flex items-center gap-2.5">
-                      <Icon className="h-4 w-4" />
-                      <span>{item.label}</span>
+                    <span className="flex items-center gap-2">
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
                     </span>
                     {item.badge && (
                       <span
-                        className={`border border-[#1A1A1A] px-1.5 py-0.5 text-[9px] font-bold ${
+                        className={`border border-[#111111] px-1.5 py-0.5 text-[9px] font-bold ${
                           active
-                            ? 'bg-[#FACC15] text-[#1A1A1A]'
-                            : 'bg-[#DCFCE7] text-[#15803D]'
+                            ? 'bg-[#FDE047] text-[#111111]'
+                            : item.badge === 'PRO'
+                              ? 'bg-[#BAE6FD] text-[#111111]'
+                              : 'bg-[#DCFCE7] text-[#15803D]'
                         }`}
                       >
                         {item.badge}
@@ -759,37 +752,51 @@ export function App() {
                   </button>
                 );
               })}
+
+              <button
+                type="button"
+                onClick={handleOpenPlaybook}
+                className="flex w-full items-center justify-between border-2 border-transparent px-3 py-2 text-xs font-bold uppercase text-[#111111] transition hover:border-[#111111] hover:bg-[#FFF8E7]"
+              >
+                <span className="flex items-center gap-2">
+                  <BookOpen className="h-4 w-4 shrink-0" />
+                  <span>Playbook</span>
+                </span>
+                <span className="border border-[#111111] bg-[#FDE047] px-1.5 py-0.5 text-[9px] font-bold text-[#111111]">
+                  8 PRO
+                </span>
+              </button>
             </nav>
           </div>
 
-          <div className="space-y-2.5 border-t-[3px] border-[#1A1A1A] bg-[#FFF8E7] p-4">
-            {profile?.is_admin && (
-              <button
-                type="button"
-                onClick={() => setAdminDrawerOpen(true)}
-                className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#84CC16] py-2 text-xs font-bold uppercase text-[#1A1A1A]"
-              >
-                <Sliders className="h-3.5 w-3.5" />
-                <span>Admin Kill-Switch</span>
-              </button>
-            )}
-
-            {isPro ? (
-              <div
-                className={`border-2 border-[#1A1A1A] px-3 py-2 text-center text-xs font-bold uppercase shadow-[3px_3px_0_#1A1A1A] ${
-                  profile?.is_admin
-                    ? 'bg-[#84CC16] text-[#1A1A1A]'
-                    : 'bg-[#FACC15] text-[#1A1A1A]'
-                }`}
-              >
+          <div className="space-y-2 border-t-[3px] border-[#111111] bg-[#FFF8E7] p-3">
+            {isAdmin ? (
+              <>
+                <div className="border-2 border-[#111111] bg-[#FDE047] px-2.5 py-2 text-center shadow-[2px_2px_0px_#111111]">
+                  <div className="text-[11px] font-black uppercase tracking-tight text-[#111111]">
+                    ★ ADMIN • PRO UNLOCKED
+                  </div>
+                  <div className="mt-0.5 text-[10px] font-bold text-[#111111]/75">
+                    Zero Paywalls Active
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAdminDrawerOpen(true)}
+                  className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#0095FF] py-2 text-xs font-bold uppercase text-white"
+                >
+                  <Sliders className="h-3.5 w-3.5" />
+                  <span>ADMIN PANEL</span>
+                </button>
+              </>
+            ) : isPro ? (
+              <div className="border-2 border-[#111111] bg-[#FDE047] px-2.5 py-2 text-center text-xs font-bold uppercase shadow-[2px_2px_0_#111111]">
                 <div className="flex items-center justify-center gap-1.5">
                   <Crown className="h-3.5 w-3.5" />
-                  <span>
-                    {profile?.is_admin ? 'Admin Access' : 'Pro Plan Active'}
-                  </span>
+                  <span>Pro Plan Active</span>
                 </div>
-                <div className="mt-0.5 text-[10px] font-bold text-[#1A1A1A]/75">
-                  Unlimited Deep AI & Alerts
+                <div className="mt-0.5 text-[10px] font-bold text-[#111111]/75">
+                  All 7 Pro Features Unlocked
                 </div>
               </div>
             ) : (
@@ -797,7 +804,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setProModalOpen(true)}
-                  className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#FACC15] py-2.5 text-xs font-bold uppercase text-[#1A1A1A]"
+                  className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#FDE047] py-2.5 text-xs font-bold uppercase text-[#111111]"
                 >
                   <Crown className="h-3.5 w-3.5" />
                   <span>Upgrade to Pro</span>
@@ -808,7 +815,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#FFFFFF] py-2 text-xs font-bold uppercase text-[#1A1A1A]"
+              className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#FFFFFF] py-2 text-xs font-bold uppercase text-[#111111]"
             >
               <Settings className="h-3.5 w-3.5" />
               <span>Theme & 2FA</span>
@@ -818,7 +825,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => void handleSignOut()}
-                className="neu-btn flex w-full items-center justify-between bg-[#FFFFFF] px-3 py-2 text-[11px] font-bold text-[#1A1A1A]"
+                className="neu-btn flex w-full items-center justify-between bg-[#FFFFFF] px-3 py-2 text-[11px] font-bold text-[#111111]"
               >
                 <span className="truncate">{userEmail ?? 'Signed In'}</span>
                 <LogOut className="h-3.5 w-3.5 shrink-0" />
@@ -830,7 +837,7 @@ export function App() {
                   setAuthReason(undefined);
                   setAuthModalOpen(true);
                 }}
-                className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#FFFFFF] py-2 text-xs font-bold uppercase text-[#1A1A1A]"
+                className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#FFFFFF] py-2 text-xs font-bold uppercase text-[#111111]"
               >
                 <LogIn className="h-3.5 w-3.5" />
                 <span>Sign In</span>
@@ -841,21 +848,13 @@ export function App() {
 
         {/* Main Content */}
         <div className="min-w-0 flex-1">
-          <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-[#1A1A1A] bg-[#FFFDF7] px-4 py-3 sm:px-6">
+          <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-[#111111] bg-[#FFFDF7] px-4 py-3 sm:px-6">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center border-2 border-[#1A1A1A] bg-[#3B82F6] text-sm font-bold text-white shadow-[2px_2px_0_#1A1A1A] lg:hidden">
+              <div className="flex h-8 w-8 items-center justify-center border-2 border-[#111111] bg-[#0095FF] text-sm font-bold text-white shadow-[2px_2px_0_#111111] lg:hidden">
                 ⚡
               </div>
-              <h1 className="font-display text-lg font-bold uppercase tracking-tight text-[#1A1A1A] sm:text-xl">
-                {activeTab === 'dashboard'
-                  ? 'Dashboard'
-                  : activeTab === 'convert'
-                    ? 'Converter'
-                    : activeTab === 'markets'
-                      ? 'Markets'
-                      : activeTab === 'chart-ai'
-                        ? 'Chart & AI Desk'
-                        : 'Saved & Alerts'}
+              <h1 className="font-display text-lg font-bold uppercase tracking-tight text-[#111111] sm:text-xl">
+                {pageTitle}
               </h1>
             </div>
 
@@ -867,7 +866,7 @@ export function App() {
                     type="text"
                     value={globalSearch}
                     onChange={(e) => setGlobalSearch(e.target.value)}
-                    placeholder="Search currencies..."
+                    placeholder="Search 500+ assets..."
                     className="neu-input w-48 py-1.5 pl-8 pr-3 text-xs font-bold"
                   />
                 </div>
@@ -875,32 +874,31 @@ export function App() {
 
               <ConnectionBadge telemetry={connTelemetry} />
 
-              {profile?.is_admin && (
-                <button
-                  type="button"
-                  onClick={() => setAdminDrawerOpen(true)}
-                  className="neu-btn inline-flex items-center gap-1 bg-[#84CC16] px-2.5 py-1 text-[10px] font-bold uppercase text-[#1A1A1A] lg:hidden"
-                >
-                  <Sliders className="h-3 w-3" />
-                  <span>Flags</span>
-                </button>
-              )}
-
-              {isPro ? (
-                <span
-                  className={`inline-flex items-center gap-1 border-2 border-[#1A1A1A] px-2.5 py-1 text-[10px] font-bold uppercase text-[#1A1A1A] shadow-[2px_2px_0_#1A1A1A] ${
-                    profile?.is_admin ? 'bg-[#84CC16]' : 'bg-[#FACC15]'
-                  }`}
-                >
+              {isAdmin ? (
+                <>
+                  <span className="inline-flex items-center gap-1 border-2 border-[#111111] bg-[#FDE047] px-2.5 py-1 text-[10px] font-black uppercase text-[#111111] shadow-[2px_2px_0px_#111111]">
+                    ★ ADMIN • PRO UNLOCKED
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAdminDrawerOpen(true)}
+                    className="neu-btn inline-flex items-center gap-1 bg-[#0095FF] px-2.5 py-1 text-[10px] font-bold uppercase text-white lg:hidden"
+                  >
+                    <Sliders className="h-3 w-3" />
+                    <span>ADMIN PANEL</span>
+                  </button>
+                </>
+              ) : isPro ? (
+                <span className="inline-flex items-center gap-1 border-2 border-[#111111] bg-[#FDE047] px-2.5 py-1 text-[10px] font-bold uppercase text-[#111111] shadow-[2px_2px_0_#111111]">
                   <Crown className="h-3 w-3" />
-                  {profile?.is_admin ? 'ADMIN' : 'PRO'}
+                  PRO
                 </span>
               ) : (
                 flags.razorpay_billing && (
                   <button
                     type="button"
                     onClick={() => setProModalOpen(true)}
-                    className="neu-btn inline-flex items-center gap-1 bg-[#FACC15] px-2.5 py-1 text-[11px] font-bold uppercase text-[#1A1A1A] lg:hidden"
+                    className="neu-btn inline-flex items-center gap-1 bg-[#FDE047] px-2.5 py-1 text-[11px] font-bold uppercase text-[#111111] lg:hidden"
                   >
                     <Crown className="h-3 w-3" />
                     <span>Pro</span>
@@ -912,7 +910,7 @@ export function App() {
                 type="button"
                 onClick={() => setSettingsOpen(true)}
                 title="Theme & 2FA Settings"
-                className="neu-btn bg-[#FFFFFF] p-1.5 text-[#1A1A1A] lg:hidden"
+                className="neu-btn bg-[#FFFFFF] p-1.5 text-[#111111] lg:hidden"
               >
                 <Settings className="h-3.5 w-3.5" />
               </button>
@@ -924,7 +922,7 @@ export function App() {
                     setAuthReason(undefined);
                     setAuthModalOpen(true);
                   }}
-                  className="neu-btn bg-[#FFFFFF] px-3 py-1 text-[11px] font-bold uppercase text-[#1A1A1A] lg:hidden"
+                  className="neu-btn bg-[#FFFFFF] px-3 py-1 text-[11px] font-bold uppercase text-[#111111] lg:hidden"
                 >
                   Sign In
                 </button>
@@ -932,12 +930,10 @@ export function App() {
             </div>
           </header>
 
-          <main className="mx-auto max-w-[1360px] p-4 sm:p-6">
+          <main className="mx-auto max-w-[1200px] px-6 py-6 lg:px-8 lg:py-8">
             <Suspense fallback={<PageSkeleton />}>
               {activeTab === 'dashboard' && (
                 <DashboardPage
-                  tickers={tickers}
-                  fiatRates={fiatRates}
                   searchQuery={globalSearch}
                   odds={flags.crowd_odds_widget ? odds : []}
                   oddsLoading={flags.crowd_odds_widget ? oddsLoading : false}
@@ -967,6 +963,8 @@ export function App() {
                   onChangeTo={setToCode}
                   odds={flags.crowd_odds_widget ? odds : []}
                   oddsLoading={flags.crowd_odds_widget ? oddsLoading : false}
+                  profile={profile}
+                  onUnlockPro={openProUpgradeOrAdminInfo}
                   onOpenCopilot={() => setCopilotOpen(true)}
                 />
               )}
@@ -978,6 +976,8 @@ export function App() {
                   assetCatalog={assetCatalog}
                   activeSymbol={activeSymbol}
                   watchlist={watchlist}
+                  profile={profile}
+                  onUnlockPro={openProUpgradeOrAdminInfo}
                   onSelectPairForChart={(sym) => {
                     setActiveSymbol(sym);
                     setActiveTab('chart-ai');
@@ -1000,21 +1000,71 @@ export function App() {
                   latestCandle={latestCandle}
                   candlesLoading={candlesLoading}
                   ticker={tickers[activeSymbol]}
+                  fiatRates={fiatRates}
                   telemetry={telemetry}
                   deskMode={deskMode}
                   deskState={deskState}
                   odds={flags.crowd_odds_widget ? odds : []}
                   oddsLoading={flags.crowd_odds_widget ? oddsLoading : false}
                   profile={profile}
+                  accessToken={accessToken}
                   onSymbolChange={setActiveSymbol}
                   onTimeframeChange={setTimeframe}
                   onDeskModeChange={setDeskMode}
                   onRunDesk={() => void handleRunDesk()}
-                  onOpenProModal={() => setProModalOpen(true)}
+                  onOpenProModal={openProUpgradeOrAdminInfo}
                   onOpenCopilot={() => setCopilotOpen(true)}
                   onSaveReport={(r) => void handleSaveReport(r)}
                   savingReport={savingReport}
                   savedReportSuccess={savedReportSuccess}
+                  playbookSectionRef={playbookSectionRef}
+                />
+              )}
+
+              {activeTab === 'portfolio' && (
+                <PortfolioPage
+                  isSignedIn={Boolean(userId)}
+                  profile={profile}
+                  holdings={holdings}
+                  tickers={tickers}
+                  fiatRates={fiatRates}
+                  assetCatalog={assetCatalog}
+                  onRequireAuth={(reason) => {
+                    setAuthReason(reason);
+                    setAuthModalOpen(true);
+                  }}
+                  onUnlockPro={openProUpgradeOrAdminInfo}
+                  onCreateHolding={async (input) => {
+                    if (!userId) return;
+                    if (
+                      holdings.length >= 2 &&
+                      !canUseFeature(profile, 'portfolio_tracker').allowed
+                    ) {
+                      openProUpgradeOrAdminInfo();
+                      return;
+                    }
+                    const created = await createPortfolioHolding({
+                      userId,
+                      assetCode: input.assetCode,
+                      assetCategory: input.assetCategory,
+                      quantity: input.quantity,
+                      avgBuyPriceUsd: input.avgBuyPriceUsd,
+                      notes: input.notes,
+                    });
+                    if (created) {
+                      setHoldings((prev) => [created, ...prev]);
+                      toast.success(`${input.assetCode} added to Portfolio`);
+                    }
+                  }}
+                  onDeleteHolding={(holding) => {
+                    scheduleDelayedDelete({
+                      key: `hold:${holding.id}`,
+                      item: holding,
+                      label: `${holding.asset_code} position`,
+                      setList: setHoldings,
+                      commitFn: deletePortfolioHolding,
+                    });
+                  }}
                 />
               )}
 
@@ -1023,6 +1073,7 @@ export function App() {
                   isSignedIn={Boolean(userId)}
                   profile={profile}
                   tickers={tickers}
+                  cryptoCatalog={cryptoCatalog}
                   watchlist={watchlist}
                   alerts={alerts}
                   savedReports={savedReports}
@@ -1030,6 +1081,7 @@ export function App() {
                     setAuthReason(reason);
                     setAuthModalOpen(true);
                   }}
+                  onUnlockPro={openProUpgradeOrAdminInfo}
                   onSelectPairForChart={(sym) => {
                     setActiveSymbol(sym);
                     setActiveTab('chart-ai');
@@ -1043,13 +1095,29 @@ export function App() {
                       commitFn: removeFromWatchlist,
                     });
                   }}
-                  onCreateAlert={async ({ symbol, targetPrice, direction }) => {
+                  onCreateAlert={async ({
+                    symbol,
+                    targetPrice,
+                    direction,
+                    deliveryChannel,
+                    webhookUrl,
+                    telegramChatId,
+                    cooldownMinutes,
+                  }) => {
                     if (!userId) return;
+                    const needsCloudPro = deliveryChannel !== 'in_app';
+                    if (
+                      needsCloudPro &&
+                      !canUseFeature(profile, 'cloud_alerts').allowed
+                    ) {
+                      openProUpgradeOrAdminInfo();
+                      return;
+                    }
                     if (
                       alerts.length >= 2 &&
                       !canUseFeature(profile, 'unlimited_alerts').allowed
                     ) {
-                      setProModalOpen(true);
+                      openProUpgradeOrAdminInfo();
                       return;
                     }
                     const created = await createPriceAlert({
@@ -1057,11 +1125,15 @@ export function App() {
                       symbol,
                       targetPrice,
                       direction,
+                      deliveryChannel,
+                      webhookUrl,
+                      telegramChatId,
+                      cooldownMinutes,
                     });
                     if (created) {
                       setAlerts((prev) => [created, ...prev]);
                       toast.success(
-                        `Alert set for ${symbol} ${direction} $${targetPrice.toLocaleString()}`,
+                        `Alert set for ${symbol} ${direction} $${targetPrice.toLocaleString()} (${deliveryChannel})`,
                       );
                     }
                   }}
@@ -1096,7 +1168,7 @@ export function App() {
           type="button"
           onClick={() => setCopilotOpen(true)}
           aria-label="Open AI Copilot"
-          className="neu-btn fixed bottom-20 right-4 z-30 flex items-center gap-2 bg-[#FACC15] px-4 py-3 text-xs font-bold uppercase text-[#1A1A1A] lg:bottom-6 lg:right-6"
+          className="neu-btn fixed bottom-20 right-4 z-30 flex items-center gap-2 bg-[#FDE047] px-4 py-3 text-xs font-bold uppercase text-[#111111] lg:bottom-6 lg:right-6"
         >
           <Bot className="h-4 w-4" />
           <span className="hidden sm:inline">AI Copilot</span>
@@ -1115,9 +1187,7 @@ export function App() {
             symbol={activeSymbol}
             timeframe={timeframe}
             spotPrice={
-              tickers[activeSymbol]?.price ??
-              telemetry?.price ??
-              DEFAULT_CRYPTO_PAIRS[0].decimals
+              tickers[activeSymbol]?.price ?? telemetry?.price ?? 1
             }
             change24hPercent={tickers[activeSymbol]?.changePercent24h}
             fiatContext={activeTab === 'convert' ? fiatPairConversion : undefined}
@@ -1151,6 +1221,7 @@ export function App() {
         {proModalOpen && (
           <ProUpgradeModal
             open={proModalOpen}
+            isAdmin={isAdmin}
             accessToken={accessToken}
             userEmail={userEmail}
             onClose={() => setProModalOpen(false)}
@@ -1176,7 +1247,7 @@ export function App() {
           />
         )}
 
-        {adminDrawerOpen && profile?.is_admin && (
+        {adminDrawerOpen && isAdmin && (
           <AdminControlDrawer
             open={adminDrawerOpen}
             onClose={() => setAdminDrawerOpen(false)}

@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { z } from 'zod';
 import {
   DEFAULT_CRYPTO_PAIRS,
+  type AlertDeliveryChannel,
+  type DynamicTickerItem,
   type PriceAlert,
   type SavedReportRow,
   type Ticker,
@@ -11,27 +13,35 @@ import {
 import {
   Bell,
   Bookmark,
+  Crown,
   FileText,
   Loader2,
   Lock,
   Plus,
   Trash2,
 } from 'lucide-react';
+import { canUseFeature } from '../lib/entitlements';
 
 interface WatchlistPageProps {
   isSignedIn: boolean;
   profile: UserProfile | null;
   tickers: Record<string, Ticker>;
+  cryptoCatalog: DynamicTickerItem[];
   watchlist: WatchlistItem[];
   alerts: PriceAlert[];
   savedReports: SavedReportRow[];
   onRequireAuth: (reason: string) => void;
+  onUnlockPro: () => void;
   onSelectPairForChart: (symbol: string) => void;
   onRemoveWatchlist: (item: WatchlistItem) => void;
   onCreateAlert: (params: {
     symbol: string;
     targetPrice: number;
     direction: 'above' | 'below';
+    deliveryChannel: AlertDeliveryChannel;
+    webhookUrl?: string | null;
+    telegramChatId?: string | null;
+    cooldownMinutes: number;
   }) => Promise<void>;
   onDeleteAlert: (alert: PriceAlert) => void;
   onDeleteReport: (report: SavedReportRow) => void;
@@ -47,50 +57,60 @@ const PriceAlertFormSchema = z.object({
       const n = Number(v);
       return Number.isFinite(n) && n > 0;
     }, 'Target price must be greater than 0'),
+  deliveryChannel: z.enum(['in_app', 'telegram', 'webhook']),
+  webhookUrl: z.string().trim().optional(),
+  telegramChatId: z.string().trim().optional(),
 });
 
 export function WatchlistPage({
   isSignedIn,
   profile,
   tickers,
+  cryptoCatalog,
   watchlist,
   alerts,
   savedReports,
   onRequireAuth,
+  onUnlockPro,
   onSelectPairForChart,
   onRemoveWatchlist,
   onCreateAlert,
   onDeleteAlert,
   onDeleteReport,
 }: WatchlistPageProps) {
+  const cloudAlertGate = canUseFeature(profile, 'cloud_alerts');
   const [alertSymbol, setAlertSymbol] = useState('BTCUSDT');
   const [alertPrice, setAlertPrice] = useState('');
   const [alertDirection, setAlertDirection] = useState<'above' | 'below'>(
     'above',
   );
+  const [deliveryChannel, setDeliveryChannel] =
+    useState<AlertDeliveryChannel>('in_app');
+  const [telegramChatId, setTelegramChatId] = useState('');
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [cooldownMinutes, setCooldownMinutes] = useState('15');
   const [alertError, setAlertError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   if (!isSignedIn) {
     return (
       <div className="neu-card-lg mx-auto max-w-lg bg-[#FFF8E7] p-7 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center border-2 border-[#1A1A1A] bg-[#FACC15] text-[#1A1A1A] shadow-[3px_3px_0_#1A1A1A]">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center border-2 border-[#111111] bg-[#FDE047] text-[#111111] shadow-[3px_3px_0_#111111]">
           <Lock className="h-6 w-6" />
         </div>
-        <h2 className="font-display mt-4 text-xl font-bold uppercase text-[#1A1A1A]">
-          Cloud Watchlist, Alerts & AI Reports
+        <h2 className="font-display mt-4 text-xl font-bold uppercase text-[#111111]">
+          Cloud Watchlist, Telegram/Webhook Alerts &amp; Reports
         </h2>
         <p className="mt-2 text-xs font-medium leading-relaxed text-[#52525B]">
-          Guest mode gives you full live conversion, Pro Charts, Quant
-          Telemetry, and Quick AI Scans. Sign in to sync your personal
-          Watchlist, Price Alerts, and Saved 4-Agent AI Reports across devices.
+          Sign in to sync your Watchlist, Always-On Cloud Alerts, and Saved AI
+          Market Desk Reports across devices.
         </p>
         <button
           type="button"
           onClick={() =>
             onRequireAuth('Sign in to sync Watchlists, Alerts & Reports.')
           }
-          className="neu-btn mt-5 bg-[#3B82F6] px-5 py-2.5 text-xs font-bold uppercase text-white"
+          className="neu-btn mt-5 bg-[#0095FF] px-5 py-2.5 text-xs font-bold uppercase text-white"
         >
           Sign In / Create Free Account
         </button>
@@ -100,15 +120,36 @@ export function WatchlistPage({
 
   const handleAlertSubmit = async (e: FormEvent) => {
     e.preventDefault();
+
+    if (deliveryChannel !== 'in_app' && !cloudAlertGate.allowed) {
+      onUnlockPro();
+      return;
+    }
+
     const parsed = PriceAlertFormSchema.safeParse({
       symbol: alertSymbol,
       direction: alertDirection,
       targetPrice: alertPrice,
+      deliveryChannel,
+      webhookUrl,
+      telegramChatId,
     });
     if (!parsed.success) {
       setAlertError(
         parsed.error.issues[0]?.message ?? 'Target price must be greater than 0',
       );
+      return;
+    }
+
+    if (deliveryChannel === 'telegram' && !telegramChatId.trim()) {
+      setAlertError('Enter your Telegram Chat ID');
+      return;
+    }
+    if (
+      deliveryChannel === 'webhook' &&
+      !webhookUrl.trim().startsWith('https://')
+    ) {
+      setAlertError('Enter a valid https:// Discord or custom Webhook URL');
       return;
     }
 
@@ -119,6 +160,11 @@ export function WatchlistPage({
         symbol: parsed.data.symbol,
         targetPrice: Number(parsed.data.targetPrice),
         direction: parsed.data.direction,
+        deliveryChannel,
+        telegramChatId:
+          deliveryChannel === 'telegram' ? telegramChatId.trim() : null,
+        webhookUrl: deliveryChannel === 'webhook' ? webhookUrl.trim() : null,
+        cooldownMinutes: Math.max(1, Number(cooldownMinutes) || 15),
       });
       setAlertPrice('');
     } finally {
@@ -126,25 +172,30 @@ export function WatchlistPage({
     }
   };
 
+  const symbolChoices =
+    cryptoCatalog.length > 0
+      ? cryptoCatalog.slice(0, 120).map((c) => c.symbol)
+      : DEFAULT_CRYPTO_PAIRS.map((p) => p.symbol);
+
   return (
     <div className="grid gap-5 lg:grid-cols-12">
-      <div className="neu-card p-5 lg:col-span-6">
+      <div className="neu-card p-5 lg:col-span-5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Bookmark className="h-4 w-4 text-[#CA8A04]" />
-            <h3 className="font-display text-base font-bold uppercase text-[#1A1A1A]">
+            <h3 className="font-display text-base font-bold uppercase text-[#111111]">
               Cloud Watchlist
             </h3>
           </div>
           {profile?.is_admin && (
-            <span className="border-2 border-[#1A1A1A] bg-[#84CC16] px-2 py-0.5 text-[10px] font-bold uppercase text-[#1A1A1A]">
-              ADMIN UNLIMITED
+            <span className="border-2 border-[#111111] bg-[#FDE047] px-2 py-0.5 text-[10px] font-bold uppercase text-[#111111]">
+              ★ ADMIN
             </span>
           )}
         </div>
 
         {watchlist.length === 0 ? (
-          <p className="mt-4 border-2 border-dashed border-[#1A1A1A] bg-[#FFF8E7] p-4 text-xs font-medium text-[#52525B]">
+          <p className="mt-4 border-2 border-dashed border-[#111111] bg-[#F7F6F2] p-4 text-xs font-medium text-[#52525B]">
             No pinned pairs yet. Bookmark any pair from the Markets tab.
           </p>
         ) : (
@@ -155,24 +206,24 @@ export function WatchlistPage({
               return (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between border-2 border-[#1A1A1A] bg-[#FFF8E7] px-3.5 py-3 shadow-[2px_2px_0_#1A1A1A]"
+                  className="flex items-center justify-between border-2 border-[#111111] bg-[#F7F6F2] px-3.5 py-3 shadow-[2px_2px_0_#111111]"
                 >
                   <button
                     type="button"
                     onClick={() => onSelectPairForChart(item.symbol)}
                     className="text-left"
                   >
-                    <div className="text-sm font-bold text-[#1A1A1A]">
+                    <div className="text-sm font-bold text-[#111111]">
                       {item.symbol}
                     </div>
-                    <div className="text-[11px] font-bold text-[#3B82F6]">
-                      Open Chart & AI →
+                    <div className="text-[11px] font-bold text-[#0095FF]">
+                      Open Chart &amp; AI →
                     </div>
                   </button>
 
                   <div className="flex items-center gap-3">
-                    <div className="text-right tabular-nums">
-                      <div className="text-sm font-bold text-[#1A1A1A]">
+                    <div className="text-right font-mono tabular-nums">
+                      <div className="text-sm font-bold text-[#111111]">
                         {tick ? `$${tick.price.toLocaleString()}` : '—'}
                       </div>
                       <div
@@ -200,24 +251,30 @@ export function WatchlistPage({
         )}
       </div>
 
-      <div className="neu-card p-5 lg:col-span-6">
-        <div className="flex items-center gap-2">
-          <Bell className="h-4 w-4 text-[#3B82F6]" />
-          <h3 className="font-display text-base font-bold uppercase text-[#1A1A1A]">
-            Live Price Alerts
-          </h3>
+      {/* PRO FEATURE 6: Always-On Cloud Alerts (Cron + Telegram / Webhook) */}
+      <div className="neu-card p-5 lg:col-span-7">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Bell className="h-4 w-4 text-[#0095FF]" />
+            <h3 className="font-display text-base font-bold uppercase text-[#111111]">
+              Always-On Cloud Price Alerts
+            </h3>
+          </div>
+          <span className="border border-[#111111] bg-[#DCFCE7] px-2 py-0.5 font-mono text-[10px] font-bold text-[#15803D]">
+            2-MIN CRON ACTIVE
+          </span>
         </div>
 
-        <form onSubmit={handleAlertSubmit} noValidate className="mt-4">
+        <form onSubmit={handleAlertSubmit} noValidate className="mt-4 space-y-2.5">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
             <select
               value={alertSymbol}
               onChange={(e) => setAlertSymbol(e.target.value)}
               className="neu-input px-2.5 py-2 text-xs font-bold"
             >
-              {DEFAULT_CRYPTO_PAIRS.map((p) => (
-                <option key={p.symbol} value={p.symbol}>
-                  {p.symbol}
+              {symbolChoices.map((sym) => (
+                <option key={sym} value={sym}>
+                  {sym}
                 </option>
               ))}
             </select>
@@ -247,24 +304,84 @@ export function WatchlistPage({
               }`}
             />
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="neu-btn inline-flex items-center justify-center gap-1 bg-[#3B82F6] px-3 py-2 text-xs font-bold uppercase text-white disabled:opacity-50"
+            <select
+              value={deliveryChannel}
+              onChange={(e) => {
+                const next = e.target.value as AlertDeliveryChannel;
+                if (next !== 'in_app' && !cloudAlertGate.allowed) {
+                  onUnlockPro();
+                  return;
+                }
+                setDeliveryChannel(next);
+              }}
+              className="neu-input px-2.5 py-2 text-xs font-bold"
             >
-              {submitting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Plus className="h-3.5 w-3.5" />
-              )}
-              <span>Set Alert</span>
-            </button>
+              <option value="in_app">In-App</option>
+              <option value="telegram">Telegram Bot (Pro)</option>
+              <option value="webhook">Webhook / Discord (Pro)</option>
+            </select>
           </div>
-          {alertError && (
-            <p className="mt-1.5 text-[11px] font-bold text-[#DC2626]">
-              {alertError}
-            </p>
+
+          {deliveryChannel === 'telegram' && (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <input
+                type="text"
+                value={telegramChatId}
+                onChange={(e) => setTelegramChatId(e.target.value)}
+                placeholder="Telegram Chat ID (e.g. 123456789)"
+                className="neu-input px-3 py-2 text-xs font-bold sm:col-span-2"
+              />
+              <select
+                value={cooldownMinutes}
+                onChange={(e) => setCooldownMinutes(e.target.value)}
+                className="neu-input px-2.5 py-2 text-xs font-bold"
+              >
+                <option value="5">Cooldown: 5m</option>
+                <option value="15">Cooldown: 15m</option>
+                <option value="60">Cooldown: 60m</option>
+              </select>
+            </div>
           )}
+
+          {deliveryChannel === 'webhook' && (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <input
+                type="url"
+                value={webhookUrl}
+                onChange={(e) => setWebhookUrl(e.target.value)}
+                placeholder="https://discord.com/api/webhooks/..."
+                className="neu-input px-3 py-2 text-xs font-bold sm:col-span-2"
+              />
+              <select
+                value={cooldownMinutes}
+                onChange={(e) => setCooldownMinutes(e.target.value)}
+                className="neu-input px-2.5 py-2 text-xs font-bold"
+              >
+                <option value="5">Cooldown: 5m</option>
+                <option value="15">Cooldown: 15m</option>
+                <option value="60">Cooldown: 60m</option>
+              </select>
+            </div>
+          )}
+
+          {alertError && (
+            <p className="text-[11px] font-bold text-[#DC2626]">{alertError}</p>
+          )}
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="neu-btn inline-flex items-center justify-center gap-1.5 bg-[#0095FF] px-4 py-2 text-xs font-bold uppercase text-white disabled:opacity-50"
+          >
+            {submitting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : !cloudAlertGate.allowed && alerts.length >= 2 ? (
+              <Crown className="h-3.5 w-3.5" />
+            ) : (
+              <Plus className="h-3.5 w-3.5" />
+            )}
+            <span>Set Alert</span>
+          </button>
         </form>
 
         <div className="mt-4 space-y-2">
@@ -278,18 +395,21 @@ export function WatchlistPage({
             return (
               <div
                 key={a.id}
-                className={`flex items-center justify-between border-2 border-[#1A1A1A] px-3.5 py-2.5 text-xs shadow-[2px_2px_0_#1A1A1A] ${
+                className={`flex items-center justify-between border-2 border-[#111111] px-3.5 py-2.5 text-xs shadow-[2px_2px_0_#111111] ${
                   triggered ? 'bg-[#DCFCE7]' : 'bg-[#FFFFFF]'
                 }`}
               >
                 <div className="font-bold tabular-nums">
-                  <span className="text-[#1A1A1A]">{a.symbol}</span>{' '}
+                  <span className="text-[#111111]">{a.symbol}</span>{' '}
                   <span className="text-[#52525B]">{a.direction}</span>{' '}
-                  <span className="text-[#2563EB]">
+                  <span className="text-[#0095FF]">
                     ${a.target_price.toLocaleString()}
                   </span>
+                  <span className="ml-2 border border-[#111111] bg-[#F7F6F2] px-1.5 py-0.5 font-mono text-[9px] uppercase text-[#111111]">
+                    {a.delivery_channel}
+                  </span>
                   {triggered && (
-                    <span className="ml-2 border border-[#1A1A1A] bg-[#84CC16] px-1.5 py-0.5 text-[10px] font-bold text-[#1A1A1A]">
+                    <span className="ml-2 border border-[#111111] bg-[#84CC16] px-1.5 py-0.5 text-[10px] font-bold text-[#111111]">
                       TARGET HIT
                     </span>
                   )}
@@ -311,7 +431,7 @@ export function WatchlistPage({
       <div className="neu-card p-5 lg:col-span-12">
         <div className="flex items-center gap-2">
           <FileText className="h-4 w-4 text-[#16A34A]" />
-          <h3 className="font-display text-base font-bold uppercase text-[#1A1A1A]">
+          <h3 className="font-display text-base font-bold uppercase text-[#111111]">
             Saved AI Market Desk Reports
           </h3>
         </div>
@@ -326,14 +446,14 @@ export function WatchlistPage({
             {savedReports.map((r) => (
               <div
                 key={r.id}
-                className="flex items-start justify-between gap-2 border-2 border-[#1A1A1A] bg-[#FFF8E7] p-3.5 shadow-[3px_3px_0_#1A1A1A]"
+                className="flex items-start justify-between gap-2 border-2 border-[#111111] bg-[#F7F6F2] p-3.5 shadow-[3px_3px_0_#111111]"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2 text-xs font-bold">
-                    <span className="text-[#1A1A1A]">
+                    <span className="text-[#111111]">
                       {r.symbol} ({r.timeframe})
                     </span>
-                    <span className="border border-[#1A1A1A] bg-[#FACC15] px-2 py-0.5 text-[10px] text-[#1A1A1A]">
+                    <span className="border border-[#111111] bg-[#FDE047] px-2 py-0.5 text-[10px] text-[#111111]">
                       {r.bias} • {r.conviction}%
                     </span>
                   </div>

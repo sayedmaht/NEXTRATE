@@ -5,15 +5,20 @@ import type {
   AssetCatalogItem,
   FiatRates,
   Ticker,
+  UserProfile,
 } from '@nextrate/shared';
 import {
   ArrowUpDown,
   Copy,
+  Crown,
+  Layers,
+  Percent,
   RefreshCw,
   RotateCcw,
   Sparkles,
   Zap,
 } from 'lucide-react';
+import { canUseFeature } from '../lib/entitlements';
 import { convertUniversalAmount } from '../lib/fiatEngine';
 import { NeoBrutalAssetPicker } from './NeoBrutalAssetPicker';
 
@@ -27,10 +32,19 @@ interface ConverterCardProps {
   toCode: string;
   onChangeFrom: (code: string) => void;
   onChangeTo: (code: string) => void;
+  profile: UserProfile | null;
+  onUnlockPro: () => void;
   onOpenCopilot?: () => void;
 }
 
 const QUICK_AMOUNTS = [1, 10, 100, 1000];
+const DEFAULT_BATCH_TARGETS = ['INR', 'EUR', 'GBP', 'AED', 'BTC', 'XAU'];
+const FEE_PRESETS = [
+  { label: '0% Spot', pct: 0 },
+  { label: '0.5% Wise', pct: 0.5 },
+  { label: '3.5% Bank', pct: 3.5 },
+  { label: '4.5% Card', pct: 4.5 },
+];
 
 const AmountSchema = z
   .string()
@@ -72,12 +86,24 @@ export function ConverterCard({
   toCode,
   onChangeFrom,
   onChangeTo,
+  profile,
+  onUnlockPro,
   onOpenCopilot,
 }: ConverterCardProps) {
+  const proGate = canUseFeature(profile, 'batch_converter');
+
   const [amountInput, setAmountInput] = useState('1');
   const [amountError, setAmountError] = useState<string | null>(null);
   const [flashDir, setFlashDir] = useState<'up' | 'down' | null>(null);
   const prevOutputRef = useRef<number | null>(null);
+
+  // Pro Batch & Hidden Fee Simulator state
+  const [proTab, setProTab] = useState<'batch' | 'fees'>('batch');
+  const [batchTargets, setBatchTargets] = useState<string[]>(
+    DEFAULT_BATCH_TARGETS,
+  );
+  const [editingSlot, setEditingSlot] = useState<number | null>(null);
+  const [feePctInput, setFeePctInput] = useState('3.5');
 
   const amountValid = AmountSchema.safeParse(amountInput);
   const numericAmount = amountValid.success ? Number(amountInput) : 0;
@@ -110,6 +136,28 @@ export function ConverterCard({
     return () => clearTimeout(timer);
   }, [output]);
 
+  const batchResults = useMemo(() => {
+    return batchTargets.map((code) => {
+      const res = convertUniversalAmount({
+        amount: numericAmount,
+        fromCode,
+        toCode: code,
+        tickers,
+        fiatRates,
+      });
+      return { code, output: res.output };
+    });
+  }, [batchTargets, numericAmount, fromCode, tickers, fiatRates]);
+
+  const feeComparison = useMemo(() => {
+    const pct = Math.max(0, Math.min(25, Number(feePctInput) || 0));
+    const grossTarget = output ?? 0;
+    const lostTarget = grossTarget * (pct / 100);
+    const netTarget = grossTarget - lostTarget;
+    const lostSource = numericAmount * (pct / 100);
+    return { pct, grossTarget, lostTarget, netTarget, lostSource };
+  }, [feePctInput, output, numericAmount]);
+
   const handleAmountChange = (val: string) => {
     setAmountInput(val);
     const res = AmountSchema.safeParse(val);
@@ -128,6 +176,19 @@ export function ConverterCard({
     try {
       await navigator.clipboard.writeText(text);
       toast.success(`Copied: ${text}`);
+    } catch {
+      toast.error('Clipboard unavailable');
+    }
+  };
+
+  const handleCopyAllBatch = async () => {
+    const lines = batchResults.map(
+      (r) =>
+        `${amountInput} ${fromCode} = ${formatConvertedValue(r.output)} ${r.code}`,
+    );
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      toast.success('Copied all 6 live batch conversions');
     } catch {
       toast.error('Clipboard unavailable');
     }
@@ -154,175 +215,342 @@ export function ConverterCard({
   };
 
   return (
-    <div className="neu-card-lg p-5 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <span className="inline-block border-2 border-[#1A1A1A] bg-[#FACC15] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#1A1A1A]">
-            {assetCatalog.length}+ Live Assets
-          </span>
-          <h2 className="font-display mt-1.5 text-xl font-bold uppercase tracking-tight text-[#1A1A1A]">
-            💱 Currency Converter
-          </h2>
-          <p className="text-xs font-medium text-[#52525B]">
-            250+ Live Crypto Coins ↔ 160+ World Fiat ↔ Precious Metals
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {fiatRates && (
-            <span className="border-2 border-[#1A1A1A] bg-[#FFF8E7] px-2.5 py-1 text-[10px] font-bold uppercase text-[#1A1A1A]">
-              FX: {fiatRates.source} • {fiatRates.date}
+    <div className="space-y-5">
+      <div className="neu-card-lg p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="inline-block border-2 border-[#111111] bg-[#FDE047] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#111111]">
+              {assetCatalog.length}+ Live Assets
             </span>
-          )}
-          <button
-            type="button"
-            onClick={handleResetPair}
-            title="Reset converter pair"
-            className="neu-btn bg-[#FFFFFF] p-2 text-[#1A1A1A]"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onRefreshFiat}
-            disabled={fiatRefreshing}
-            title="Refresh FX rates"
-            className="neu-btn bg-[#FFFFFF] p-2 text-[#1A1A1A] disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${fiatRefreshing ? 'animate-spin' : ''}`}
-            />
-          </button>
-        </div>
-      </div>
+            <h2 className="font-display mt-1.5 text-xl font-bold uppercase tracking-tight text-[#111111]">
+              💱 Currency Converter
+            </h2>
+            <p className="text-xs font-medium text-[#52525B]">
+              350+ Live Crypto Coins ↔ 165 World Fiat ↔ Precious Metals
+            </p>
+          </div>
 
-      {/* From box */}
-      <div className="mt-5 border-2 border-[#1A1A1A] bg-[#FFF8E7] p-3.5 shadow-[3px_3px_0_#1A1A1A]">
-        <div className="flex items-center justify-between text-[11px] font-bold uppercase text-[#52525B]">
-          <span>From</span>
-          <span>Live Spot Cross</span>
-        </div>
-        <div className="mt-2 flex flex-col gap-2.5 sm:flex-row sm:items-center">
-          <NeoBrutalAssetPicker
-            label="From Currency"
-            selectedCode={fromCode}
-            assets={assetCatalog}
-            onSelect={onChangeFrom}
-          />
-
-          <input
-            type="number"
-            min="0"
-            step="any"
-            value={amountInput}
-            onChange={(e) => handleAmountChange(e.target.value)}
-            aria-label="Amount"
-            className={`neu-input w-full px-3 py-2 text-right text-2xl font-bold tabular-nums ${
-              amountError ? 'border-[#DC2626]' : ''
-            }`}
-          />
-        </div>
-        {amountError && (
-          <p className="mt-1.5 text-right text-[11px] font-bold text-[#DC2626]">
-            {amountError}
-          </p>
-        )}
-      </div>
-
-      {/* Swap + Quick Chips */}
-      <div className="my-3.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {QUICK_AMOUNTS.map((chip) => (
-            <button
-              key={chip}
-              type="button"
-              onClick={() => handleAmountChange(String(chip))}
-              className={`neu-btn px-3 py-1 text-xs font-bold tabular-nums ${
-                amountInput === String(chip)
-                  ? 'bg-[#3B82F6] text-white'
-                  : 'bg-[#FFFFFF] text-[#1A1A1A]'
-              }`}
-            >
-              {chip}
-            </button>
-          ))}
-        </div>
-
-        <button
-          type="button"
-          onClick={handleSwap}
-          aria-label="Swap currencies"
-          className="neu-btn inline-flex items-center gap-1.5 bg-[#FACC15] px-3.5 py-1.5 text-xs font-bold uppercase text-[#1A1A1A]"
-        >
-          <ArrowUpDown className="h-3.5 w-3.5" />
-          <span>Swap</span>
-        </button>
-      </div>
-
-      {/* To box */}
-      <div className="border-2 border-[#1A1A1A] bg-[#FEF3C7] p-3.5 shadow-[3px_3px_0_#1A1A1A]">
-        <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase text-[#52525B]">
-          <span>To (Live Output)</span>
           <div className="flex items-center gap-2">
-            {unitRate !== null && (
-              <span className="tabular-nums text-[#1A1A1A]">
-                1 {fromCode} = {formatConvertedValue(unitRate)} {toCode}
+            {fiatRates && (
+              <span className="border border-[#111111] bg-[#F7F6F2] px-2.5 py-1 text-[10px] font-bold uppercase text-[#111111]">
+                FX: {fiatRates.source} • {fiatRates.date}
               </span>
             )}
             <button
               type="button"
-              onClick={() => void handleCopyRate()}
-              disabled={output === null}
-              title="Copy converted value"
-              className="inline-flex items-center gap-1 border border-[#1A1A1A] bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-bold text-[#1A1A1A] hover:bg-[#FACC15] disabled:opacity-40"
+              onClick={handleResetPair}
+              title="Reset converter pair"
+              className="neu-btn bg-[#FFFFFF] p-2 text-[#111111]"
             >
-              <Copy className="h-3 w-3" />
-              <span>Copy</span>
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onRefreshFiat}
+              disabled={fiatRefreshing}
+              title="Refresh FX rates"
+              className="neu-btn bg-[#FFFFFF] p-2 text-[#111111] disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${fiatRefreshing ? 'animate-spin' : ''}`}
+              />
             </button>
           </div>
         </div>
-        <div className="mt-2 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <NeoBrutalAssetPicker
-            label="To Currency"
-            selectedCode={toCode}
-            assets={assetCatalog}
-            onSelect={onChangeTo}
-          />
 
-          <div
-            className={`border-2 border-[#1A1A1A] bg-[#FFFFFF] px-3 py-2 text-right text-2xl font-bold tabular-nums sm:min-w-[200px] sm:text-3xl ${
-              flashDir === 'up'
-                ? 'animate-tick-up text-[#16A34A]'
-                : flashDir === 'down'
-                  ? 'animate-tick-down text-[#DC2626]'
-                  : 'text-[#1A1A1A]'
-            }`}
-          >
-            {formatConvertedValue(output)}
+        {/* From box */}
+        <div className="mt-5 border-2 border-[#111111] bg-[#F7F6F2] p-3.5 shadow-[3px_3px_0_#111111]">
+          <div className="flex items-center justify-between border-b border-[#E4E4E7] pb-1.5 text-[11px] font-bold uppercase text-[#52525B]">
+            <span>From</span>
+            <span>Live Spot Cross</span>
           </div>
+          <div className="mt-2.5 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <NeoBrutalAssetPicker
+              label="From Currency"
+              selectedCode={fromCode}
+              assets={assetCatalog}
+              onSelect={onChangeFrom}
+            />
+
+            <input
+              type="number"
+              min="0"
+              step="any"
+              value={amountInput}
+              onChange={(e) => handleAmountChange(e.target.value)}
+              aria-label="Amount"
+              className={`neu-input min-w-0 flex-1 px-3 py-2 text-right font-mono text-2xl font-bold tabular-nums sm:text-3xl ${
+                amountError ? 'border-[#DC2626]' : ''
+              }`}
+            />
+          </div>
+          {amountError && (
+            <p className="mt-1.5 text-right text-[11px] font-bold text-[#DC2626]">
+              {amountError}
+            </p>
+          )}
+        </div>
+
+        {/* Swap + Quick Chips */}
+        <div className="my-3.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {QUICK_AMOUNTS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => handleAmountChange(String(chip))}
+                className={`neu-btn px-3 py-1 font-mono text-xs font-bold tabular-nums ${
+                  amountInput === String(chip)
+                    ? 'bg-[#0095FF] text-white'
+                    : 'bg-[#FFFFFF] text-[#111111]'
+                }`}
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleSwap}
+            aria-label="Swap currencies"
+            className="neu-btn inline-flex items-center gap-1.5 bg-[#FDE047] px-3.5 py-1.5 text-xs font-bold uppercase text-[#111111]"
+          >
+            <ArrowUpDown className="h-3.5 w-3.5" />
+            <span>Swap</span>
+          </button>
+        </div>
+
+        {/* To box */}
+        <div className="border-2 border-[#111111] bg-[#FFF8E7] p-3.5 shadow-[3px_3px_0_#111111]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E4E7] pb-1.5 text-[11px] font-bold uppercase text-[#52525B]">
+            <span>To (Live Output)</span>
+            <div className="flex items-center gap-2">
+              {unitRate !== null && (
+                <span className="font-mono tabular-nums text-[#111111]">
+                  1 {fromCode} = {formatConvertedValue(unitRate)} {toCode}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleCopyRate()}
+                disabled={output === null}
+                title="Copy converted value"
+                className="inline-flex items-center gap-1 border border-[#111111] bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-bold text-[#111111] hover:bg-[#FDE047] disabled:opacity-40"
+              >
+                <Copy className="h-3 w-3" />
+                <span>Copy</span>
+              </button>
+            </div>
+          </div>
+          <div className="mt-2.5 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <NeoBrutalAssetPicker
+              label="To Currency"
+              selectedCode={toCode}
+              assets={assetCatalog}
+              onSelect={onChangeTo}
+            />
+
+            <div
+              className={`min-w-0 flex-1 truncate border-2 border-[#111111] bg-[#FFFFFF] px-3 py-2 text-right font-mono text-2xl font-bold tabular-nums sm:text-3xl ${
+                flashDir === 'up'
+                  ? 'animate-tick-up text-[#16A34A]'
+                  : flashDir === 'down'
+                    ? 'animate-tick-down text-[#DC2626]'
+                    : 'text-[#111111]'
+              }`}
+            >
+              {formatConvertedValue(output)}
+            </div>
+          </div>
+        </div>
+
+        {/* Action Footer */}
+        <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
+          <button
+            type="button"
+            onClick={onRefreshFiat}
+            className="neu-btn flex flex-1 items-center justify-center gap-2 bg-[#0095FF] py-2.5 text-xs font-bold uppercase text-white"
+          >
+            <Zap className="h-4 w-4" />
+            <span>Sync Latest Spot</span>
+          </button>
+
+          {onOpenCopilot && (
+            <button
+              type="button"
+              onClick={onOpenCopilot}
+              className="neu-btn flex flex-1 items-center justify-center gap-2 bg-[#84CC16] py-2.5 text-xs font-bold uppercase text-[#111111]"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>Ask AI: {fromCode} → {toCode}?</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Action Footer */}
-      <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
-        <button
-          type="button"
-          onClick={onRefreshFiat}
-          className="neu-btn flex flex-1 items-center justify-center gap-2 bg-[#3B82F6] py-2.5 text-xs font-bold uppercase text-white"
-        >
-          <Zap className="h-4 w-4" />
-          <span>Sync Latest Spot</span>
-        </button>
+      {/* PRO FEATURE 3: 6-Currency Batch Converter + Bank/FX Hidden Fee Simulator */}
+      <div className="neu-card relative overflow-hidden p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E4E7] pb-3">
+          <div className="flex border-2 border-[#111111] bg-[#F7F6F2] p-0.5 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setProTab('batch')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 ${
+                proTab === 'batch'
+                  ? 'bg-[#0095FF] text-white'
+                  : 'text-[#111111]'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span>6-Currency Batch</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setProTab('fees')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 ${
+                proTab === 'fees'
+                  ? 'bg-[#FDE047] text-[#111111]'
+                  : 'text-[#111111]'
+              }`}
+            >
+              <Percent className="h-3.5 w-3.5" />
+              <span>Hidden Bank Fee Simulator</span>
+            </button>
+          </div>
 
-        {onOpenCopilot && (
-          <button
-            type="button"
-            onClick={onOpenCopilot}
-            className="neu-btn flex flex-1 items-center justify-center gap-2 bg-[#84CC16] py-2.5 text-xs font-bold uppercase text-[#1A1A1A]"
-          >
-            <Sparkles className="h-4 w-4" />
-            <span>Ask AI: {fromCode} → {toCode}?</span>
-          </button>
+          {proTab === 'batch' && proGate.allowed && (
+            <button
+              type="button"
+              onClick={() => void handleCopyAllBatch()}
+              className="neu-btn inline-flex items-center gap-1 bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-bold uppercase text-[#111111]"
+            >
+              <Copy className="h-3 w-3" />
+              <span>Copy All 6</span>
+            </button>
+          )}
+        </div>
+
+        <div className={!proGate.allowed ? 'select-none blur-sm' : ''}>
+          {proTab === 'batch' ? (
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {batchResults.map((row, idx) => (
+                <div
+                  key={`${row.code}-${idx}`}
+                  className="border-2 border-[#111111] bg-[#F7F6F2] p-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="border border-[#111111] bg-[#FFFFFF] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#111111]">
+                      {row.code}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingSlot(editingSlot === idx ? null : idx)
+                      }
+                      className="text-[10px] font-bold text-[#0095FF] hover:underline"
+                    >
+                      {editingSlot === idx ? 'Done' : 'Change'}
+                    </button>
+                  </div>
+
+                  {editingSlot === idx ? (
+                    <div className="mt-2">
+                      <NeoBrutalAssetPicker
+                        label={`Batch Target ${idx + 1}`}
+                        selectedCode={row.code}
+                        assets={assetCatalog}
+                        onSelect={(nextCode) => {
+                          setBatchTargets((prev) =>
+                            prev.map((c, i) => (i === idx ? nextCode : c)),
+                          );
+                          setEditingSlot(null);
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <div className="mt-2 truncate font-mono text-base font-extrabold text-[#111111] tabular-nums">
+                      {formatConvertedValue(row.output)}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-4 space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {FEE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => setFeePctInput(String(preset.pct))}
+                    className={`neu-btn px-2.5 py-1 text-[11px] font-bold ${
+                      Number(feePctInput) === preset.pct
+                        ? 'bg-[#0095FF] text-white'
+                        : 'bg-[#FFFFFF] text-[#111111]'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-bold">Custom %:</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="25"
+                    step="0.1"
+                    value={feePctInput}
+                    onChange={(e) => setFeePctInput(e.target.value)}
+                    className="neu-input w-20 px-2 py-1 text-xs font-bold tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3 border-2 border-[#111111] bg-[#FFF8E7] p-3.5 font-mono tabular-nums sm:grid-cols-3">
+                <div>
+                  <div className="text-[10px] font-bold text-[#52525B]">
+                    INTERBANK SPOT
+                  </div>
+                  <div className="text-base font-extrabold text-[#111111]">
+                    {formatConvertedValue(feeComparison.grossTarget)} {toCode}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-bold text-[#52525B]">
+                    NET YOU RECEIVE
+                  </div>
+                  <div className="text-base font-extrabold text-[#16A34A]">
+                    {formatConvertedValue(feeComparison.netTarget)} {toCode}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-bold text-[#BE123C]">
+                    HIDDEN MARKUP LOST ({feeComparison.pct}%)
+                  </div>
+                  <div className="text-base font-extrabold text-[#DC2626]">
+                    -{formatConvertedValue(feeComparison.lostTarget)} {toCode}
+                  </div>
+                  <div className="text-[10px] text-[#52525B]">
+                    (-{formatConvertedValue(feeComparison.lostSource)} {fromCode})
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {!proGate.allowed && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#FFFDF7]/70 p-4 text-center">
+            <button
+              type="button"
+              onClick={onUnlockPro}
+              className="neu-btn inline-flex items-center gap-1.5 bg-[#FDE047] px-4 py-2 text-xs font-bold uppercase text-[#111111]"
+            >
+              <Crown className="h-3.5 w-3.5" />
+              <span>[UNLOCK WITH PRO] — Batch &amp; Bank Fee Simulator</span>
+            </button>
+          </div>
         )}
       </div>
     </div>

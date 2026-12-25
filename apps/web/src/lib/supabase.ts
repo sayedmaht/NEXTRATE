@@ -1,10 +1,13 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
+  PortfolioHoldingSchema,
   PriceAlertSchema,
   SavedReportRowSchema,
   UserProfileSchema,
   WatchlistItemSchema,
+  type AlertDeliveryChannel,
   type DeskReport,
+  type PortfolioHolding,
   type PriceAlert,
   type SavedReportRow,
   type UserProfile,
@@ -89,7 +92,7 @@ export async function fetchUserProfile(
   if (accessToken) {
     const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
     try {
-      const res = await fetch(`${apiBase}/api/me`, {
+      const res = await fetch(`${apiBase}/api/auth/me`, {
         cache: 'no-store',
         headers: { Authorization: `Bearer ${accessToken}` },
       });
@@ -179,6 +182,10 @@ export async function createPriceAlert(params: {
   symbol: string;
   targetPrice: number;
   direction: 'above' | 'below';
+  deliveryChannel?: AlertDeliveryChannel;
+  webhookUrl?: string | null;
+  telegramChatId?: string | null;
+  cooldownMinutes?: number;
 }): Promise<PriceAlert | null> {
   const sb = getSupabaseClient();
   if (!sb) return null;
@@ -189,6 +196,10 @@ export async function createPriceAlert(params: {
       symbol: params.symbol.toUpperCase(),
       target_price: params.targetPrice,
       direction: params.direction,
+      delivery_channel: params.deliveryChannel ?? 'in_app',
+      webhook_url: params.webhookUrl ?? null,
+      telegram_chat_id: params.telegramChatId ?? null,
+      cooldown_minutes: params.cooldownMinutes ?? 15,
       is_active: true,
     })
     .select()
@@ -200,6 +211,72 @@ export async function createPriceAlert(params: {
     target_price: Number(data.target_price),
   });
   return parsed.success ? parsed.data : null;
+}
+
+export async function fetchPortfolioHoldings(
+  userId: string,
+): Promise<PortfolioHolding[]> {
+  const sb = getSupabaseClient();
+  if (!sb) return [];
+  const { data, error } = await sb
+    .from('portfolio_holdings')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+
+  if (error || !data) return [];
+  return data
+    .map((row) =>
+      PortfolioHoldingSchema.safeParse({
+        ...row,
+        quantity: Number(row.quantity),
+        avg_buy_price_usd: Number(row.avg_buy_price_usd),
+      }),
+    )
+    .filter((r): r is { success: true; data: PortfolioHolding } => r.success)
+    .map((r) => r.data);
+}
+
+export async function createPortfolioHolding(params: {
+  userId: string;
+  assetCode: string;
+  assetCategory: 'crypto' | 'fiat' | 'metal';
+  quantity: number;
+  avgBuyPriceUsd: number;
+  notes?: string | null;
+}): Promise<PortfolioHolding | null> {
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+  const { data, error } = await sb
+    .from('portfolio_holdings')
+    .insert({
+      user_id: params.userId,
+      asset_code: params.assetCode.toUpperCase(),
+      asset_category: params.assetCategory,
+      quantity: params.quantity,
+      avg_buy_price_usd: params.avgBuyPriceUsd,
+      notes: params.notes ?? null,
+    })
+    .select()
+    .single();
+
+  if (error || !data) return null;
+  const parsed = PortfolioHoldingSchema.safeParse({
+    ...data,
+    quantity: Number(data.quantity),
+    avg_buy_price_usd: Number(data.avg_buy_price_usd),
+  });
+  return parsed.success ? parsed.data : null;
+}
+
+export async function deletePortfolioHolding(id: string): Promise<boolean> {
+  const sb = getSupabaseClient();
+  if (!sb) return false;
+  const { error } = await sb
+    .from('portfolio_holdings')
+    .delete()
+    .eq('id', id);
+  return !error;
 }
 
 export async function deletePriceAlert(id: string): Promise<boolean> {

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { UpdateFeatureFlagSchema } from '@nextrate/shared';
 import type { Env, HonoVariables } from '../types.js';
 import { requireAuth } from '../middleware/auth.js';
+import { getAiCreditSavingsTelemetry } from '../services/aiGateway.js';
 import { getRuntimeFlags, setRuntimeFlag } from '../services/featureFlags.js';
 
 export const adminRoutes = new Hono<{
@@ -18,9 +19,33 @@ adminRoutes.get('/config/flags', async (c) => {
   );
 });
 
+adminRoutes.get('/admin/stats', requireAuth, async (c) => {
+  if (!c.get('isAdmin') && !c.get('profile')?.is_admin) {
+    return c.json({ error: 'Admin privileges required' }, 403);
+  }
+
+  const flags = await getRuntimeFlags(c.env);
+  return c.json(
+    {
+      aiCredits: getAiCreditSavingsTelemetry(),
+      flags,
+      providers: {
+        groq: Boolean(c.env.GROQ_API_KEY?.trim()),
+        gemini: Boolean(c.env.GEMINI_API_KEY?.trim()),
+        openrouter: Boolean(c.env.OPENROUTER_API_KEY?.trim()),
+        cfAiGateway: Boolean(c.env.CF_AI_GATEWAY_URL?.trim()),
+        telegramBot: Boolean(c.env.TELEGRAM_BOT_TOKEN?.trim()),
+      },
+      timestamp: Date.now(),
+    },
+    200,
+    { 'Cache-Control': 'no-store' },
+  );
+});
+
 adminRoutes.post('/admin/flags', requireAuth, async (c) => {
   const profile = c.get('profile');
-  if (!profile?.is_admin) {
+  if (!c.get('isAdmin') && !profile?.is_admin) {
     return c.json(
       { error: 'Admin privileges required', code: 'FORBIDDEN' },
       403,

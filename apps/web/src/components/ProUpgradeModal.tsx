@@ -9,6 +9,7 @@ import {
 
 interface ProUpgradeModalProps {
   open: boolean;
+  isAdmin?: boolean;
   accessToken: string | null;
   userEmail: string | null;
   onClose: () => void;
@@ -38,6 +39,7 @@ function loadRazorpayCheckoutScript(): Promise<boolean> {
 
 export function ProUpgradeModal({
   open,
+  isAdmin = false,
   accessToken,
   userEmail,
   onClose,
@@ -53,6 +55,12 @@ export function ProUpgradeModal({
   if (!open) return null;
 
   const handleCheckout = async () => {
+    if (isAdmin) {
+      toast.success('Admin access already unlocks all Pro features.');
+      onClose();
+      return;
+    }
+
     if (!accessToken) {
       onClose();
       onRequireAuth();
@@ -205,23 +213,35 @@ export function ProUpgradeModal({
           </div>
         )}
 
-        <button
-          type="button"
-          disabled={loading}
-          onClick={handleCheckout}
-          className="neu-btn mt-5 flex w-full items-center justify-center gap-2 bg-[#3B82F6] py-3 text-sm font-bold uppercase text-white disabled:opacity-50"
-        >
-          {loading ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <ShieldCheck className="h-4 w-4" />
-          )}
-          <span>
-            {accessToken
-              ? 'Continue to Razorpay Checkout'
-              : 'Sign In to Upgrade to Pro'}
-          </span>
-        </button>
+        {isAdmin ? (
+          <div className="mt-5 border-2 border-[#1A1A1A] bg-[#DCFCE7] p-4 text-center">
+            <div className="font-display text-sm font-bold uppercase text-[#15803D]">
+              ★ ADMIN • PRO UNLOCKED
+            </div>
+            <p className="mt-1 text-xs font-medium text-[#1A1A1A]">
+              Razorpay billing is bypassed for Admin accounts. All 7 Pro
+              features and Deep AI Desk are active.
+            </p>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={loading}
+            onClick={handleCheckout}
+            className="neu-btn mt-5 flex w-full items-center justify-center gap-2 bg-[#3B82F6] py-3 text-sm font-bold uppercase text-white disabled:opacity-50"
+          >
+            {loading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <ShieldCheck className="h-4 w-4" />
+            )}
+            <span>
+              {accessToken
+                ? 'Continue to Razorpay Checkout'
+                : 'Sign In to Upgrade to Pro'}
+            </span>
+          </button>
+        )}
       </div>
     </div>
   );

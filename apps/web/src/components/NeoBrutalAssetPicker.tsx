@@ -20,7 +20,17 @@ type FilterTab = 'all' | 'crypto' | 'fiat' | 'metal' | 'pinned';
 
 const PINNED_STORAGE_KEY = 'nextrate_pinned_assets_v2';
 const RECENT_STORAGE_KEY = 'nextrate_recent_assets_v2';
-const POPULAR_CODES = ['USD', 'INR', 'EUR', 'GBP', 'AED', 'BTC', 'ETH', 'SOL', 'XAU'];
+const POPULAR_CODES = [
+  'USD',
+  'INR',
+  'EUR',
+  'GBP',
+  'AED',
+  'BTC',
+  'ETH',
+  'SOL',
+  'XAU',
+];
 const PAGE_SIZE = 60;
 
 function loadStoredCodes(key: string, fallback: string[]): string[] {
@@ -65,11 +75,11 @@ function formatUsdCompact(price: number | null): string {
 function categoryBadgeStyle(category: AssetCategory): string {
   switch (category) {
     case 'crypto':
-      return 'bg-[#B8FF00] text-[#06070A]';
+      return 'bg-[#FDE047] text-[#111111]';
     case 'fiat':
-      return 'bg-[#38BDF8] text-[#06070A]';
+      return 'bg-[#BAE6FD] text-[#111111]';
     case 'metal':
-      return 'bg-[#FFB800] text-[#06070A]';
+      return 'bg-[#FED7AA] text-[#111111]';
   }
 }
 
@@ -126,62 +136,62 @@ function AssetRow({
       onClick={() => onSelect(item.code)}
       className={`flex cursor-pointer items-center justify-between gap-2 rounded-[4px] border-2 px-3 py-2.5 transition-all duration-100 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none ${
         isSelected
-          ? 'border-[#B8FF00] bg-[#161D2B] shadow-[4px_4px_0px_#B8FF00]'
+          ? 'border-[#0095FF] bg-[#EFF6FF] shadow-[4px_4px_0px_#111111]'
           : isHighlighted
-            ? '-translate-x-[2px] -translate-y-[2px] border-[#F4F4F5] bg-[#1A2030] shadow-[4px_4px_0px_#38BDF8]'
+            ? '-translate-x-[2px] -translate-y-[2px] border-[#111111] bg-[#FFFBEB] shadow-[4px_4px_0px_#0095FF]'
             : pulsing
-              ? 'border-[#38BDF8] bg-[#131722]'
-              : 'border-[#232A3B] bg-[#131722] hover:-translate-x-[2px] hover:-translate-y-[2px] hover:border-[#F4F4F5] hover:bg-[#1A2030] hover:shadow-[4px_4px_0px_#38BDF8]'
+              ? 'border-[#0095FF] bg-[#FFFFFF]'
+              : 'border-[#E4E4E7] bg-[#FFFFFF] hover:-translate-x-[2px] hover:-translate-y-[2px] hover:border-[#111111] hover:bg-[#FFFBEB] hover:shadow-[4px_4px_0px_#0095FF]'
       }`}
     >
-      {/* Left: Square Emblem + Ticker + Category + Name */}
       <div className="flex min-w-0 items-center gap-2.5">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#F4F4F5] bg-[#0B0D12] text-xs font-extrabold text-[#F4F4F5]">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#111111] bg-[#F7F6F2] text-xs font-extrabold text-[#111111]">
           {item.countryFlag ?? item.symbolChar}
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <span className="font-display text-sm font-extrabold tracking-tight text-[#F4F4F5]">
+            <span className="font-display text-sm font-extrabold tracking-tight text-[#111111]">
               {item.code}
             </span>
             <span
-              className={`rounded-[3px] border-[1.5px] border-[#06070A] px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase leading-none ${categoryBadgeStyle(item.category)}`}
+              className={`rounded-[3px] border border-[#111111] px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase leading-none ${categoryBadgeStyle(item.category)}`}
             >
               {item.category}
             </span>
             {isSelected && (
-              <span className="rounded-[3px] border border-[#06070A] bg-[#B8FF00] px-1 py-0.5 font-mono text-[9px] font-bold text-[#06070A]">
+              <span className="rounded-[3px] border border-[#111111] bg-[#0095FF] px-1 py-0.5 font-mono text-[9px] font-bold text-[#FFFFFF]">
                 [ACTIVE]
               </span>
             )}
           </div>
-          <div className="truncate text-[11px] font-medium text-[#94A3B8]">
+          <div className="truncate text-[11px] font-medium text-[#52525B]">
             {item.name}
           </div>
         </div>
       </div>
 
-      {/* Right: Live Price + 24h Delta + Star */}
       <div className="flex shrink-0 items-center gap-2">
         <div className="text-right tabular-nums">
           <div
             className={`text-xs font-bold transition-colors ${
-              pulsing ? 'text-[#B8FF00]' : 'text-[#F4F4F5]'
+              pulsing ? 'text-[#0095FF]' : 'text-[#111111]'
             }`}
           >
             {formatUsdCompact(item.priceUsd)}
           </div>
           {hasChange ? (
             <div
-              className={`mt-0.5 inline-block rounded-[3px] border border-[#06070A] px-1 py-0.5 text-[10px] font-extrabold leading-none text-[#06070A] ${
-                isUp ? 'bg-[#10B981]' : 'bg-[#F43F5E]'
+              className={`mt-0.5 inline-block rounded-[3px] border border-[#111111] px-1 py-0.5 text-[10px] font-extrabold leading-none ${
+                isUp
+                  ? 'bg-[#DCFCE7] text-[#15803D]'
+                  : 'bg-[#FFE4E6] text-[#BE123C]'
               }`}
             >
               {isUp ? '+' : ''}
               {pct!.toFixed(2)}%
             </div>
           ) : (
-            <div className="mt-0.5 text-[10px] font-bold text-[#64748B]">
+            <div className="mt-0.5 text-[10px] font-bold text-[#71717A]">
               FX SPOT
             </div>
           )}
@@ -196,8 +206,8 @@ function AssetRow({
           aria-label={isPinned ? `Unpin ${item.code}` : `Pin ${item.code}`}
           className={`flex h-7 w-7 items-center justify-center rounded-[4px] border-2 transition ${
             isPinned
-              ? 'border-[#FFB800] bg-[#FFB800] text-[#06070A]'
-              : 'border-[#2A3142] bg-[#0B0D12] text-[#64748B] hover:border-[#F4F4F5] hover:text-[#F4F4F5]'
+              ? 'border-[#111111] bg-[#FDE047] text-[#111111]'
+              : 'border-[#E4E4E7] bg-[#F7F6F2] text-[#71717A] hover:border-[#111111] hover:text-[#111111]'
           }`}
         >
           <Star className={`h-3.5 w-3.5 ${isPinned ? 'fill-current' : ''}`} />
@@ -219,7 +229,14 @@ export function NeoBrutalAssetPicker({
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   const [pinnedCodes, setPinnedCodes] = useState<string[]>(() =>
-    loadStoredCodes(PINNED_STORAGE_KEY, ['BTC', 'ETH', 'SOL', 'USD', 'INR', 'XAU']),
+    loadStoredCodes(PINNED_STORAGE_KEY, [
+      'BTC',
+      'ETH',
+      'SOL',
+      'USD',
+      'INR',
+      'XAU',
+    ]),
   );
   const [recentCodes, setRecentCodes] = useState<string[]>(() =>
     loadStoredCodes(RECENT_STORAGE_KEY, ['BTC', 'INR', 'USD', 'ETH']),
@@ -271,7 +288,6 @@ export function NeoBrutalAssetPicker({
     [filteredAssets, visibleLimit],
   );
 
-  // Reset visible pagination and focus search on open
   useEffect(() => {
     if (open) {
       setVisibleLimit(PAGE_SIZE);
@@ -280,13 +296,11 @@ export function NeoBrutalAssetPicker({
     }
   }, [open]);
 
-  // Reset pagination when search/tab changes
   useEffect(() => {
     setVisibleLimit(PAGE_SIZE);
     setHighlightedIndex(0);
   }, [search, activeTab]);
 
-  // Close on click outside + Escape
   useEffect(() => {
     if (!open) return;
 
@@ -314,7 +328,6 @@ export function NeoBrutalAssetPicker({
     };
   }, [open]);
 
-  // IntersectionObserver incremental pagination for 60fps scrolling
   useEffect(() => {
     if (!open || !loadMoreRef.current) return;
     const observer = new IntersectionObserver(
@@ -394,102 +407,99 @@ export function NeoBrutalAssetPicker({
 
   return (
     <div ref={wrapperRef} className="relative" onKeyDown={handleKeyDown}>
-      {/* Tactile Mechanical Trigger Button */}
+      {/* Light Neo-Brutalist Trigger Button */}
       <button
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={label ?? `Select currency (${selectedItem.code})`}
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between gap-2.5 rounded-[4px] border-2 border-[#F4F4F5] bg-[#131722] px-3 py-2 text-left text-[#F4F4F5] shadow-[4px_4px_0px_#B8FF00] transition-transform duration-100 ease-out hover:-translate-x-[1px] hover:-translate-y-[1px] hover:shadow-[5px_5px_0px_#B8FF00] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none sm:min-w-[235px]"
+        className="flex w-full items-center justify-between gap-2.5 rounded-[4px] border-2 border-[#111111] bg-[#FFFFFF] px-3 py-2 text-left text-[#111111] shadow-[4px_4px_0px_#111111] transition-transform duration-100 ease-out hover:-translate-x-[1px] hover:-translate-y-[1px] hover:shadow-[5px_5px_0px_#0095FF] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none sm:min-w-[235px]"
       >
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#F4F4F5] bg-[#0B0D12] text-xs font-extrabold text-[#F4F4F5]">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#111111] bg-[#F7F6F2] text-xs font-extrabold text-[#111111]">
             {selectedItem.countryFlag ?? selectedItem.symbolChar}
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="font-display text-sm font-extrabold tracking-tight text-[#F4F4F5]">
+              <span className="font-display text-sm font-extrabold tracking-tight text-[#111111]">
                 {selectedItem.code}
               </span>
               <span
-                className={`rounded-[3px] border border-[#06070A] px-1 py-0.5 font-mono text-[9px] font-bold uppercase leading-none ${categoryBadgeStyle(selectedItem.category)}`}
+                className={`rounded-[3px] border border-[#111111] px-1 py-0.5 font-mono text-[9px] font-bold uppercase leading-none ${categoryBadgeStyle(selectedItem.category)}`}
               >
                 {selectedItem.category}
               </span>
             </div>
-            <div className="truncate text-[11px] font-medium text-[#94A3B8]">
+            <div className="truncate text-[11px] font-medium text-[#52525B]">
               {selectedItem.name}
             </div>
           </div>
         </div>
 
         <ChevronDown
-          className={`h-4 w-4 shrink-0 text-[#B8FF00] transition-transform duration-150 ${
+          className={`h-4 w-4 shrink-0 text-[#111111] transition-transform duration-150 ${
             open ? 'rotate-180' : ''
           }`}
         />
       </button>
 
-      {/* Desktop Popover + Mobile Bottom Sheet */}
+      {/* Light Neo-Brutalist Desktop Popover / Mobile Bottom Sheet */}
       {open && (
         <>
-          {/* Mobile backdrop */}
           <div
             onClick={() => setOpen(false)}
-            className="fixed inset-0 z-40 bg-black/70 sm:hidden"
+            className="fixed inset-0 z-40 bg-black/45 sm:hidden"
           />
 
           <div
             role="listbox"
             aria-label="Asset Selector"
-            className="fixed inset-x-0 bottom-0 z-50 flex max-h-[82dvh] flex-col rounded-t-[4px] border-2 border-[#F4F4F5] bg-[#0B0D12] text-[#F4F4F5] shadow-[0_-6px_0px_#000000] transition-all duration-150 sm:absolute sm:inset-x-auto sm:bottom-auto sm:left-0 sm:top-[calc(100%+10px)] sm:max-h-[540px] sm:w-[420px] sm:rounded-[4px] sm:shadow-[6px_6px_0px_#000000]"
+            className="fixed inset-x-0 bottom-0 z-50 flex max-h-[82dvh] flex-col rounded-t-[4px] border-2 border-[#111111] bg-[#FFFFFF] text-[#111111] shadow-[0_-6px_0px_#111111] transition-all duration-150 sm:absolute sm:inset-x-auto sm:bottom-auto sm:left-0 sm:top-[calc(100%+10px)] sm:max-h-[540px] sm:w-[420px] sm:rounded-[4px] sm:shadow-[6px_6px_0px_#111111]"
           >
             {/* Sticky Header Bar */}
-            <div className="flex items-center justify-between border-b-2 border-[#2A3142] bg-[#0B0D12] px-3.5 py-2.5">
+            <div className="flex items-center justify-between border-b-2 border-[#111111] bg-[#F7F6F2] px-3.5 py-2.5">
               <div className="flex items-center gap-2">
-                <span className="font-mono text-xs font-extrabold uppercase tracking-wider text-[#F4F4F5]">
+                <span className="font-mono text-xs font-extrabold uppercase tracking-wider text-[#111111]">
                   SELECT ASSET // {assets.length} LIVE
                 </span>
-                <span className="rounded-[3px] border border-[#06070A] bg-[#B8FF00] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#06070A] tabular-nums">
+                <span className="rounded-[3px] border border-[#111111] bg-[#FDE047] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#111111] tabular-nums">
                   {filteredAssets.length}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="rounded-[4px] border-2 border-[#F4F4F5] bg-[#131722] px-2 py-0.5 font-mono text-[10px] font-bold text-[#F4F4F5] shadow-[2px_2px_0px_#000000] transition-transform duration-100 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
+                className="rounded-[4px] border-2 border-[#111111] bg-[#FFFFFF] px-2 py-0.5 font-mono text-[10px] font-bold text-[#111111] shadow-[2px_2px_0px_#111111] transition-transform duration-100 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
               >
                 [ESC]
               </button>
             </div>
 
             {/* Sticky Search + Tabs + Quick Chips */}
-            <div className="space-y-2.5 border-b-2 border-[#2A3142] bg-[#0B0D12] p-3">
-              {/* Brutalist Search Input */}
+            <div className="space-y-2.5 border-b border-[#E4E4E7] bg-[#F7F6F2] p-3">
               <div className="relative">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#94A3B8]" />
+                <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#52525B]" />
                 <input
                   ref={searchInputRef}
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search BTC, INR, Gold, Sol, Dubai..."
-                  className="w-full rounded-[4px] border-2 border-[#F4F4F5] bg-[#131722] py-2 pl-9 pr-8 text-xs font-bold text-[#F4F4F5] placeholder-[#64748B] transition focus:shadow-[4px_4px_0px_#B8FF00] focus:outline-none"
+                  className="w-full rounded-[4px] border-2 border-[#111111] bg-[#FFFFFF] py-2 pl-9 pr-8 text-xs font-bold text-[#111111] placeholder-[#71717A] transition focus:shadow-[4px_4px_0px_#0095FF] focus:outline-none"
                 />
                 {search && (
                   <button
                     type="button"
                     onClick={() => setSearch('')}
                     aria-label="Clear search"
-                    className="absolute right-2.5 top-2 rounded-[3px] p-0.5 text-[#94A3B8] hover:text-[#F4F4F5]"
+                    className="absolute right-2.5 top-2 rounded-[3px] p-0.5 text-[#52525B] hover:text-[#111111]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
                 )}
               </div>
 
-              {/* Category Filter Tabs */}
               <div className="flex flex-wrap gap-1.5">
                 {tabs.map((tab) => {
                   const active = activeTab === tab.id;
@@ -500,8 +510,8 @@ export function NeoBrutalAssetPicker({
                       onClick={() => setActiveTab(tab.id)}
                       className={`rounded-[4px] border-2 px-2.5 py-1 font-mono text-[10px] font-extrabold uppercase transition ${
                         active
-                          ? 'border-[#06070A] bg-[#B8FF00] text-[#06070A] shadow-[3px_3px_0px_#000000]'
-                          : 'border-[#2A3142] bg-[#131722] text-[#94A3B8] hover:border-[#F4F4F5] hover:text-[#F4F4F5]'
+                          ? 'border-[#111111] bg-[#0095FF] text-[#FFFFFF] shadow-[3px_3px_0px_#111111]'
+                          : 'border-[#E4E4E7] bg-[#FFFFFF] text-[#52525B] hover:border-[#111111] hover:text-[#111111]'
                       }`}
                     >
                       {tab.label}
@@ -510,7 +520,6 @@ export function NeoBrutalAssetPicker({
                 })}
               </div>
 
-              {/* Quick-Pick Popular & Recent Strip */}
               <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                 {quickChips.map((code) => {
                   const active = code === selectedCode.toUpperCase();
@@ -521,8 +530,8 @@ export function NeoBrutalAssetPicker({
                       onClick={() => handleSelectAsset(code)}
                       className={`shrink-0 rounded-[4px] border px-2 py-0.5 font-mono text-[10px] font-bold transition ${
                         active
-                          ? 'border-[#B8FF00] bg-[#B8FF00] text-[#06070A]'
-                          : 'border-[#2A3142] bg-[#131722] text-[#CBD5E1] hover:border-[#38BDF8] hover:text-[#F4F4F5]'
+                          ? 'border-[#111111] bg-[#FDE047] text-[#111111]'
+                          : 'border-[#E4E4E7] bg-[#FFFFFF] text-[#52525B] hover:border-[#0095FF] hover:text-[#111111]'
                       }`}
                     >
                       {code}
@@ -532,14 +541,13 @@ export function NeoBrutalAssetPicker({
               </div>
             </div>
 
-            {/* Scrollable Live Asset Rows (Lenis protected) */}
             <div
               data-lenis-prevent
-              className="safe-bottom-nav flex-1 space-y-2 overflow-y-auto p-3"
+              className="safe-bottom-nav flex-1 space-y-2 overflow-y-auto bg-[#FFFFFF] p-3"
             >
               {visibleAssets.length === 0 ? (
-                <div className="rounded-[4px] border-2 border-dashed border-[#2A3142] bg-[#131722] p-6 text-center">
-                  <p className="font-mono text-xs font-bold uppercase text-[#F4F4F5]">
+                <div className="rounded-[4px] border-2 border-dashed border-[#E4E4E7] bg-[#F7F6F2] p-6 text-center">
+                  <p className="font-mono text-xs font-bold uppercase text-[#111111]">
                     NO ASSET MATCHED &ldquo;{search}&rdquo;
                   </p>
                   <button
@@ -548,7 +556,7 @@ export function NeoBrutalAssetPicker({
                       setSearch('');
                       setActiveTab('all');
                     }}
-                    className="mt-3 rounded-[4px] border-2 border-[#06070A] bg-[#B8FF00] px-3 py-1.5 font-mono text-[11px] font-extrabold uppercase text-[#06070A] shadow-[3px_3px_0px_#000000]"
+                    className="mt-3 rounded-[4px] border-2 border-[#111111] bg-[#FDE047] px-3 py-1.5 font-mono text-[11px] font-extrabold uppercase text-[#111111] shadow-[3px_3px_0px_#111111]"
                   >
                     [RESET SEARCH]
                   </button>
@@ -573,7 +581,7 @@ export function NeoBrutalAssetPicker({
                   {visibleLimit < filteredAssets.length && (
                     <div
                       ref={loadMoreRef}
-                      className="py-2 text-center font-mono text-[10px] font-bold uppercase text-[#64748B]"
+                      className="py-2 text-center font-mono text-[10px] font-bold uppercase text-[#71717A]"
                     >
                       Loading more ({visibleLimit}/{filteredAssets.length})…
                     </div>

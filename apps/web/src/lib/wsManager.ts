@@ -329,7 +329,7 @@ export class MarketStreamManager {
 
   private connectBinance(): void {
     const activeKlineStream = `${this.activeSymbol.toLowerCase()}@kline_${this.activeInterval}`;
-    const url = `wss://data-stream.binance.vision/stream?streams=!miniTicker@arr/${activeKlineStream}`;
+    const url = `wss://data-stream.binance.vision:443/stream?streams=!miniTicker@arr/${activeKlineStream}`;
 
     try {
       const ws = new WebSocket(url);

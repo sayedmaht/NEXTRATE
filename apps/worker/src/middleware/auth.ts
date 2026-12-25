@@ -1,6 +1,7 @@
 import { createMiddleware } from 'hono/factory';
 import {
   FREE_DAILY_QUICK_SCANS,
+  FREE_DAILY_STRATEGY_EXPLAINS,
   UserProfileSchema,
   type UserProfile,
 } from '@nextrate/shared';
@@ -12,6 +13,19 @@ function supabaseHeaders(serviceKey: string): Record<string, string> {
     Authorization: `Bearer ${serviceKey}`,
     'Content-Type': 'application/json',
   };
+}
+
+export function isEmailInAdminList(
+  email: string | null | undefined,
+  adminEmailsEnv: string | undefined,
+): boolean {
+  if (!email || !adminEmailsEnv) return false;
+  const target = email.trim().toLowerCase();
+  const list = adminEmailsEnv
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return list.includes(target);
 }
 
 export function isProOrAdmin(profile: UserProfile | null): boolean {
@@ -50,6 +64,7 @@ export async function fetchOrCreateProfile(
 
   const baseUrl = `${env.SUPABASE_URL}/rest/v1/profiles`;
   const headers = supabaseHeaders(env.SUPABASE_SERVICE_ROLE_KEY);
+  const matchedAdminEmail = isEmailInAdminList(user.email, env.ADMIN_EMAILS);
 
   const getRes = await fetch(
     `${baseUrl}?id=eq.${encodeURIComponent(user.id)}&select=*`,
@@ -60,11 +75,30 @@ export async function fetchOrCreateProfile(
     const rows = (await getRes.json()) as unknown[];
     if (rows.length > 0) {
       const parsed = UserProfileSchema.safeParse(rows[0]);
-      if (parsed.success) return parsed.data;
+      if (parsed.success) {
+        let profile = parsed.data;
+        if (matchedAdminEmail && (!profile.is_admin || profile.plan !== 'pro')) {
+          const patchRes = await fetch(
+            `${baseUrl}?id=eq.${encodeURIComponent(user.id)}&select=*`,
+            {
+              method: 'PATCH',
+              headers: { ...headers, Prefer: 'return=representation' },
+              body: JSON.stringify({ is_admin: true, plan: 'pro' }),
+            },
+          );
+          if (patchRes.ok) {
+            const patchedRows = (await patchRes.json()) as unknown[];
+            const reparsed = UserProfileSchema.safeParse(patchedRows[0]);
+            if (reparsed.success) profile = reparsed.data;
+          } else {
+            profile = { ...profile, is_admin: true, plan: 'pro' };
+          }
+        }
+        return profile;
+      }
     }
   }
 
-  // Fallback insert if trigger hasn't fired yet
   const insertRes = await fetch(`${baseUrl}?select=*`, {
     method: 'POST',
     headers: {
@@ -74,8 +108,8 @@ export async function fetchOrCreateProfile(
     body: JSON.stringify({
       id: user.id,
       email: user.email,
-      plan: 'free',
-      is_admin: false,
+      plan: matchedAdminEmail ? 'pro' : 'free',
+      is_admin: matchedAdminEmail,
       daily_ai_scans: 0,
     }),
   });
@@ -124,6 +158,59 @@ export async function consumeQuickScanQuota(
   };
 }
 
+export async function consumeStrategyExplainQuota(
+  env: Env,
+  profile: UserProfile,
+): Promise<{ allowed: boolean; remaining: number }> {
+  if (isProOrAdmin(profile)) {
+    return { allowed: true, remaining: 9999 };
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+    return { allowed: true, remaining: 0 };
+  }
+
+  const res = await fetch(
+    `${env.SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(profile.id)}&select=daily_strategy_explains,last_explain_date`,
+    { headers: supabaseHeaders(env.SUPABASE_SERVICE_ROLE_KEY) },
+  );
+
+  let used = 0;
+  if (res.ok) {
+    const rows = (await res.json()) as Array<{
+      daily_strategy_explains?: number;
+      last_explain_date?: string | null;
+    }>;
+    const row = rows[0];
+    if (row && row.last_explain_date === today) {
+      used = row.daily_strategy_explains ?? 0;
+    }
+  }
+
+  if (used >= FREE_DAILY_STRATEGY_EXPLAINS) {
+    return { allowed: false, remaining: 0 };
+  }
+
+  const nextUsed = used + 1;
+  await fetch(
+    `${env.SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(profile.id)}`,
+    {
+      method: 'PATCH',
+      headers: supabaseHeaders(env.SUPABASE_SERVICE_ROLE_KEY),
+      body: JSON.stringify({
+        daily_strategy_explains: nextUsed,
+        last_explain_date: today,
+      }),
+    },
+  );
+
+  return {
+    allowed: true,
+    remaining: Math.max(0, FREE_DAILY_STRATEGY_EXPLAINS - nextUsed),
+  };
+}
+
 export async function elevateProfileToPro(
   env: Env,
   userId: string,
@@ -151,6 +238,7 @@ export const optionalAuth = createMiddleware<{
   c.set('user', null);
   c.set('profile', null);
   c.set('accessToken', null);
+  c.set('isAdmin', false);
 
   const authHeader = c.req.header('Authorization');
   if (authHeader?.startsWith('Bearer ')) {
@@ -162,6 +250,11 @@ export const optionalAuth = createMiddleware<{
         c.set('accessToken', token);
         const profile = await fetchOrCreateProfile(c.env, user);
         c.set('profile', profile);
+        c.set(
+          'isAdmin',
+          Boolean(profile?.is_admin) ||
+            isEmailInAdminList(user.email, c.env.ADMIN_EMAILS),
+        );
       }
     }
   }
@@ -211,5 +304,10 @@ export const requireAuth = createMiddleware<{
   c.set('user', user);
   c.set('profile', profile);
   c.set('accessToken', token);
+  c.set(
+    'isAdmin',
+    Boolean(profile?.is_admin) ||
+      isEmailInAdminList(user.email, c.env.ADMIN_EMAILS),
+  );
   await next();
 });

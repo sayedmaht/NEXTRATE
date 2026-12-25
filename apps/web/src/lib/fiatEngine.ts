@@ -203,34 +203,43 @@ const METAL_META: Record<
   XPD: { name: 'Palladium Ounce', symbolChar: 'Pd', flag: '🪙', aliases: 'palladium bullion precious metal troy oz xpd' },
 };
 
-async function fetchWithFallback<T>(primary: string, fallback: string): Promise<{ data: T; source: 'jsdelivr' | 'pages.dev' }> {
-  try {
-    const res = await fetch(primary, {
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
-    });
-    if (!res.ok) throw new Error(`CDN_${res.status}`);
-    return { data: (await res.json()) as T, source: 'jsdelivr' };
-  } catch {
-    const res = await fetch(fallback, {
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
-    });
-    if (!res.ok) throw new Error(`PAGES_CDN_${res.status}`);
-    return { data: (await res.json()) as T, source: 'pages.dev' };
+async function fetchWithUrls<T>(
+  urls: Array<{ url: string; source: 'jsdelivr' | 'pages.dev' }>,
+): Promise<{ data: T; source: 'jsdelivr' | 'pages.dev' }> {
+  for (const entry of urls) {
+    try {
+      const res = await fetch(entry.url, {
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) continue;
+      return { data: (await res.json()) as T, source: entry.source };
+    } catch {
+      // Try next fallback URL
+    }
   }
+  throw new Error('FIAT_CDN_UNAVAILABLE');
 }
 
 export async function fetchFiatRates(): Promise<FiatRates> {
+  const todayUtc = new Date().toISOString().slice(0, 10);
+
   const [ratesRes, namesRes] = await Promise.all([
-    fetchWithFallback<RawCurrencyApiResponse>(
-      PRIMARY_FIAT_RATES_CDN,
-      FALLBACK_FIAT_RATES_CDN,
-    ),
-    fetchWithFallback<Record<string, string>>(
-      PRIMARY_FIAT_NAMES_CDN,
-      FALLBACK_FIAT_NAMES_CDN,
-    ).catch(() => ({ data: {} as Record<string, string>, source: 'jsdelivr' as const })),
+    fetchWithUrls<RawCurrencyApiResponse>([
+      {
+        url: `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@${todayUtc}/v1/currencies/usd.json`,
+        source: 'jsdelivr',
+      },
+      { url: PRIMARY_FIAT_RATES_CDN, source: 'jsdelivr' },
+      { url: FALLBACK_FIAT_RATES_CDN, source: 'pages.dev' },
+    ]),
+    fetchWithUrls<Record<string, string>>([
+      { url: PRIMARY_FIAT_NAMES_CDN, source: 'jsdelivr' },
+      { url: FALLBACK_FIAT_NAMES_CDN, source: 'pages.dev' },
+    ]).catch(() => ({
+      data: {} as Record<string, string>,
+      source: 'jsdelivr' as const,
+    })),
   ]);
 
   if (!ratesRes.data.usd || typeof ratesRes.data.usd !== 'object') {

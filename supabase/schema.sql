@@ -26,7 +26,7 @@ create table if not exists public.watchlists (
   unique (user_id, symbol)
 );
 
--- 3. Price Alerts
+-- 3. Price Alerts (In-App + Cloud Telegram / Webhook)
 create table if not exists public.price_alerts (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -34,9 +34,21 @@ create table if not exists public.price_alerts (
   target_price numeric not null check (target_price > 0),
   direction text not null check (direction in ('above', 'below')),
   is_active boolean not null default true,
+  delivery_channel text not null default 'in_app' check (delivery_channel in ('in_app', 'telegram', 'webhook')),
+  webhook_url text,
+  telegram_chat_id text,
+  cooldown_minutes int not null default 15 check (cooldown_minutes >= 1 and cooldown_minutes <= 1440),
   triggered_at timestamptz,
   created_at timestamptz not null default now()
 );
+
+alter table public.price_alerts add column if not exists delivery_channel text not null default 'in_app';
+alter table public.price_alerts add column if not exists webhook_url text;
+alter table public.price_alerts add column if not exists telegram_chat_id text;
+alter table public.price_alerts add column if not exists cooldown_minutes int not null default 15;
+
+alter table public.profiles add column if not exists daily_strategy_explains int not null default 0;
+alter table public.profiles add column if not exists last_explain_date date;
 
 -- 4. Saved AI Market Desk Reports
 create table if not exists public.saved_reports (
@@ -91,6 +103,21 @@ create table if not exists public.error_logs (
   metadata jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
 );
+
+-- 8. Unified Crypto + Fiat + Metals Portfolio Holdings
+create table if not exists public.portfolio_holdings (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  asset_code text not null,
+  asset_category text not null check (asset_category in ('crypto', 'fiat', 'metal')),
+  quantity numeric not null check (quantity > 0),
+  avg_buy_price_usd numeric not null default 0 check (avg_buy_price_usd >= 0),
+  notes text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_portfolio_holdings_user
+  on public.portfolio_holdings (user_id, created_at desc);
 
 -- Explicit B-tree & Composite Indexes (Zero full-table scans)
 create index if not exists idx_watchlists_user_order
@@ -166,6 +193,7 @@ alter table public.saved_reports enable row level security;
 alter table public.subscriptions enable row level security;
 alter table public.feature_flags enable row level security;
 alter table public.error_logs enable row level security;
+alter table public.portfolio_holdings enable row level security;
 
 -- Profiles RLS
 drop policy if exists "Users can view own profile" on public.profiles;
@@ -222,3 +250,10 @@ create policy "Admins can view error logs"
       where p.id = auth.uid() and p.is_admin = true
     )
   );
+
+-- Portfolio Holdings RLS
+drop policy if exists "Users manage own portfolio holdings" on public.portfolio_holdings;
+create policy "Users manage own portfolio holdings"
+  on public.portfolio_holdings for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);

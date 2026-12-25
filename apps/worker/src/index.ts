@@ -7,7 +7,9 @@ import { aiChatRoutes } from './routes/aiChat.js';
 import { aiDeskRoutes } from './routes/aiDesk.js';
 import { billingRoutes } from './routes/billing.js';
 import { marketRoutes } from './routes/market.js';
+import { strategyExplainRoutes } from './routes/strategyExplain.js';
 import { telemetryRoutes } from './routes/telemetry.js';
+import { runCloudAlertCron } from './services/alertCron.js';
 import { persistErrorLog } from './services/errorLogger.js';
 
 const app = new Hono<{
@@ -107,11 +109,24 @@ app.get('/api/config', (c) => {
   );
 });
 
+app.get('/api/auth/me', requireAuth, (c) => {
+  return c.json(
+    {
+      user: c.get('user'),
+      profile: c.get('profile'),
+      isAdmin: c.get('isAdmin'),
+    },
+    200,
+    { 'Cache-Control': 'no-store' },
+  );
+});
+
 app.get('/api/me', requireAuth, (c) => {
   return c.json(
     {
       user: c.get('user'),
       profile: c.get('profile'),
+      isAdmin: c.get('isAdmin'),
     },
     200,
     { 'Cache-Control': 'no-store' },
@@ -209,6 +224,7 @@ app.route('/api', adminRoutes);
 app.route('/api/market', marketRoutes);
 app.route('/api/ai', aiDeskRoutes);
 app.route('/api/ai', aiChatRoutes);
+app.route('/api/ai', strategyExplainRoutes);
 app.route('/api/billing', billingRoutes);
 app.route('/api/telemetry', telemetryRoutes);
 
@@ -236,4 +252,13 @@ app.notFound(async (c) => {
   return c.json({ error: 'Not Found', path: c.req.path }, 404);
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  async scheduled(
+    _controller: ScheduledController,
+    env: Env,
+    ctx: ExecutionContext,
+  ): Promise<void> {
+    ctx.waitUntil(runCloudAlertCron(env));
+  },
+};

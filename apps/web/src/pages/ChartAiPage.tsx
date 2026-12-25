@@ -5,6 +5,7 @@ import {
   type DeskMode,
   type DeskReport,
   type DynamicTickerItem,
+  type FiatRates,
   type QuantTelemetry,
   type Ticker,
   type Timeframe,
@@ -16,8 +17,11 @@ import {
   type DeskStreamState,
 } from '../components/AiMarketDesk';
 import { CrowdOddsCard } from '../components/CrowdOddsCard';
+import { MtfConfluenceCard } from '../components/MtfConfluenceCard';
 import { ProChart } from '../components/ProChart';
+import { ProTradersPlaybook } from '../components/ProTradersPlaybook';
 import { QuantStrip } from '../components/QuantStrip';
+import { RiskBacktestToolkit } from '../components/RiskBacktestToolkit';
 
 interface ChartAiPageProps {
   symbol: string;
@@ -27,12 +31,14 @@ interface ChartAiPageProps {
   latestCandle: Candle | null;
   candlesLoading: boolean;
   ticker: Ticker | undefined;
+  fiatRates: FiatRates | null;
   telemetry: QuantTelemetry | null;
   deskMode: DeskMode;
   deskState: DeskStreamState;
   odds: CrowdOdd[];
   oddsLoading: boolean;
   profile: UserProfile | null;
+  accessToken: string | null;
   onSymbolChange: (symbol: string) => void;
   onTimeframeChange: (tf: Timeframe) => void;
   onDeskModeChange: (mode: DeskMode) => void;
@@ -42,6 +48,7 @@ interface ChartAiPageProps {
   onSaveReport?: (report: DeskReport) => void;
   savingReport?: boolean;
   savedReportSuccess?: boolean;
+  playbookSectionRef?: React.RefObject<HTMLDivElement | null>;
 }
 
 export function ChartAiPage({
@@ -52,12 +59,14 @@ export function ChartAiPage({
   latestCandle,
   candlesLoading,
   ticker,
+  fiatRates,
   telemetry,
   deskMode,
   deskState,
   odds,
   oddsLoading,
   profile,
+  accessToken,
   onSymbolChange,
   onTimeframeChange,
   onDeskModeChange,
@@ -67,19 +76,20 @@ export function ChartAiPage({
   onSaveReport,
   savingReport,
   savedReportSuccess,
+  playbookSectionRef,
 }: ChartAiPageProps) {
   const pairMeta =
     DEFAULT_CRYPTO_PAIRS.find((p) => p.symbol === symbol) ??
     DEFAULT_CRYPTO_PAIRS[0];
   const dynamicMatch = cryptoCatalog.find((c) => c.symbol === symbol);
   const displayBase = dynamicMatch?.code ?? symbol.replace(/USDT$/, '');
-  const displayDecimals =
-    ticker && ticker.price < 1 ? 5 : pairMeta.decimals;
+  const spotPrice = ticker?.price ?? telemetry?.price ?? dynamicMatch?.priceUsd ?? 0;
+  const displayDecimals = spotPrice > 0 && spotPrice < 1 ? 5 : pairMeta.decimals;
   const pct = ticker?.changePercent24h ?? 0;
   const up = pct >= 0;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="neu-card flex flex-wrap items-center justify-between gap-3 bg-[#FFF8E7] px-4 py-3.5 sm:px-5">
         <div className="flex flex-wrap items-center gap-3">
           <select
@@ -101,16 +111,14 @@ export function ChartAiPage({
                 ))}
           </select>
 
-          <div className="tabular-nums">
-            <div className="text-xl font-bold text-[#1A1A1A] sm:text-2xl">
-              {ticker
-                ? `$${ticker.price.toLocaleString('en-US', {
+          <div className="font-mono tabular-nums">
+            <div className="text-xl font-bold text-[#111111] sm:text-2xl">
+              {spotPrice > 0
+                ? `$${spotPrice.toLocaleString('en-US', {
                     minimumFractionDigits: displayDecimals,
                     maximumFractionDigits: displayDecimals,
                   })}`
-                : telemetry?.price
-                  ? `$${telemetry.price.toLocaleString('en-US')}`
-                  : '—'}
+                : '—'}
             </div>
             <div className="flex items-center gap-2 text-xs font-bold">
               <span className={up ? 'text-[#16A34A]' : 'text-[#DC2626]'}>
@@ -129,15 +137,16 @@ export function ChartAiPage({
         <button
           type="button"
           onClick={onOpenCopilot}
-          className="neu-btn inline-flex items-center gap-1.5 bg-[#84CC16] px-3.5 py-2 text-xs font-bold uppercase text-[#1A1A1A]"
+          className="neu-btn inline-flex items-center gap-1.5 bg-[#84CC16] px-3.5 py-2 text-xs font-bold uppercase text-[#111111]"
         >
           <MessageSquareText className="h-4 w-4" />
           <span>Ask AI Copilot</span>
         </button>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-12">
-        <div className="space-y-4 xl:col-span-7">
+      {/* Main Split Pane */}
+      <div className="grid gap-6 xl:grid-cols-12">
+        <div className="min-w-0 space-y-5 xl:col-span-7">
           <ProChart
             symbol={symbol}
             timeframe={timeframe}
@@ -148,9 +157,14 @@ export function ChartAiPage({
             onTimeframeChange={onTimeframeChange}
           />
           <QuantStrip telemetry={telemetry} />
+          <MtfConfluenceCard
+            symbol={symbol}
+            profile={profile}
+            onUnlockPro={onOpenProModal}
+          />
         </div>
 
-        <div className="space-y-4 xl:col-span-5">
+        <div className="min-w-0 space-y-5 xl:col-span-5">
           <AiMarketDesk
             symbol={symbol}
             telemetry={telemetry}
@@ -165,12 +179,34 @@ export function ChartAiPage({
             savedReportSuccess={savedReportSuccess}
           />
 
+          <RiskBacktestToolkit
+            symbol={symbol}
+            spotPrice={spotPrice}
+            aiLevels={deskState.verdict?.levels ?? null}
+            fiatRates={fiatRates}
+            profile={profile}
+            onUnlockPro={onOpenProModal}
+          />
+
           <CrowdOddsCard
             asset={displayBase}
             odds={odds}
             loading={oddsLoading}
           />
         </div>
+      </div>
+
+      {/* PRO FEATURE 7: Pro Traders' Playbook */}
+      <div ref={playbookSectionRef}>
+        <ProTradersPlaybook
+          symbol={symbol}
+          timeframe={timeframe}
+          spotPrice={spotPrice}
+          candles={candles}
+          profile={profile}
+          accessToken={accessToken}
+          onUnlockPro={onOpenProModal}
+        />
       </div>
     </div>
   );

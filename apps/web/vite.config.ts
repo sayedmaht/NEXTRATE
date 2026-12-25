@@ -46,7 +46,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           charts: ['lightweight-charts'],
-          quant: ['trading-signals'],
+          quant: ['trading-signals', 'indicatorts', 'technicalindicators'],
           supabase: ['@supabase/supabase-js'],
           'ui-vendor': ['lenis', 'sonner', 'lucide-react'],
         },

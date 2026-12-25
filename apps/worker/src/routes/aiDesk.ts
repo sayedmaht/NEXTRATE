@@ -1,37 +1,19 @@
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
-import {
-  DeskRequestSchema,
-  type DeskReport,
-  type SSEEvent,
-} from '@nextrate/shared';
+import { DeskRequestSchema, type SSEEvent } from '@nextrate/shared';
 import type { Env, HonoVariables } from '../types.js';
 import {
   consumeQuickScanQuota,
   isProOrAdmin,
   optionalAuth,
 } from '../middleware/auth.js';
-import { orchestrateDesk } from '../services/agentOrchestrator.js';
+import { runSingleCallDesk } from '../services/aiGateway.js';
 import { getRuntimeFlags } from '../services/featureFlags.js';
 
 export const aiDeskRoutes = new Hono<{
   Bindings: Env;
   Variables: HonoVariables;
 }>();
-
-function buildDeskCacheRequest(
-  symbol: string,
-  timeframe: string,
-  mode: string,
-): Request {
-  const safeSymbol = encodeURIComponent(symbol.toUpperCase());
-  const safeTf = encodeURIComponent(timeframe);
-  const safeMode = encodeURIComponent(mode);
-  return new Request(
-    `https://cache.nextrate.internal/v2/ai-desk/${safeSymbol}/${safeTf}/${safeMode}`,
-    { method: 'GET' },
-  );
-}
 
 aiDeskRoutes.post('/desk', optionalAuth, async (c) => {
   const body = await c.req.json().catch(() => null);
@@ -51,7 +33,6 @@ aiDeskRoutes.post('/desk', optionalAuth, async (c) => {
   const user = c.get('user');
   const profile = c.get('profile');
 
-  // Entitlement & runtime kill-switch enforcement
   if (reqData.mode === 'deep') {
     const flags = await getRuntimeFlags(c.env);
     if (!flags.ai_deep_desk) {
@@ -96,29 +77,6 @@ aiDeskRoutes.post('/desk', optionalAuth, async (c) => {
     }
   }
 
-  if (!c.env.GROQ_API_KEY?.trim()) {
-    return c.json(
-      {
-        error: 'AI Market Desk is not configured in this environment (missing GROQ_API_KEY).',
-        code: 'AI_NOT_CONFIGURED',
-      },
-      503,
-    );
-  }
-
-  const cacheKey = buildDeskCacheRequest(
-    reqData.symbol,
-    reqData.timeframe,
-    reqData.mode,
-  );
-  const cache = (caches as unknown as { default?: Cache }).default;
-  const cachedResp = cache ? await cache.match(cacheKey) : undefined;
-
-  let cachedReport: DeskReport | null = null;
-  if (cachedResp) {
-    cachedReport = (await cachedResp.json().catch(() => null)) as DeskReport | null;
-  }
-
   return streamSSE(c, async (stream) => {
     const emit = async (event: SSEEvent) => {
       await stream.writeSSE({
@@ -128,80 +86,71 @@ aiDeskRoutes.post('/desk', optionalAuth, async (c) => {
     };
 
     try {
-      if (cachedReport) {
-        const replayEvents: SSEEvent[] = [
-          {
-            event: 'agent_start',
-            data: {
-              agent: 'quant',
-              label: 'Quant Analyst evaluating live telemetry…',
-              model: cachedReport.modelUsed,
-            },
-          },
-          { event: 'agent_result', data: cachedReport.quant },
-          {
+      await emit({
+        event: 'agent_start',
+        data: {
+          agent: 'quant',
+          label: 'Quant Analyst evaluating live telemetry…',
+          model: c.env.GROQ_FAST_MODEL,
+        },
+      });
+
+      const report = await runSingleCallDesk(c.env, reqData);
+
+      const sequence: Array<{ event: SSEEvent; delayMs: number }> = [
+        { event: { event: 'agent_result', data: report.quant }, delayMs: 180 },
+        {
+          event: {
             event: 'agent_start',
             data: {
               agent: 'bull',
               label: 'Bull Catalyst framing upside trigger…',
-              model: cachedReport.modelUsed,
+              model: report.modelUsed,
             },
           },
-          { event: 'agent_result', data: cachedReport.bull },
-          {
+          delayMs: 120,
+        },
+        { event: { event: 'agent_result', data: report.bull }, delayMs: 200 },
+        {
+          event: {
             event: 'agent_start',
             data: {
               agent: 'bear',
               label: 'Bear Skeptic stress-testing exhaustion & traps…',
-              model: cachedReport.modelUsed,
+              model: report.modelUsed,
             },
           },
-          { event: 'agent_result', data: cachedReport.bear },
-          {
+          delayMs: 120,
+        },
+        { event: { event: 'agent_result', data: report.bear }, delayMs: 200 },
+        {
+          event: {
             event: 'agent_start',
             data: {
               agent: 'risk',
               label: 'Chief Risk Officer synthesizing verdict & safety gates…',
-              model: cachedReport.modelUsed,
+              model: report.modelUsed,
             },
           },
-          { event: 'verdict', data: cachedReport.verdict },
-          { event: 'done', data: { ...cachedReport, cached: true } },
-        ];
+          delayMs: 120,
+        },
+        { event: { event: 'verdict', data: report.verdict }, delayMs: 100 },
+        { event: { event: 'done', data: report }, delayMs: 0 },
+      ];
 
-        for (const ev of replayEvents) {
-          await emit(ev);
-          await new Promise((r) => setTimeout(r, 40));
+      for (const step of sequence) {
+        await emit(step.event);
+        if (step.delayMs > 0) {
+          await new Promise((r) => setTimeout(r, step.delayMs));
         }
-        return;
       }
-
-      const freshReport = await orchestrateDesk(c.env, reqData, emit);
-
-      if (cache) {
-        await cache.put(
-          cacheKey,
-          new Response(JSON.stringify(freshReport), {
-            headers: {
-              'Content-Type': 'application/json',
-              'Cache-Control': 'public, max-age=25',
-            },
-          }),
-        );
-      }
-    } catch (err) {
-      const code =
-        err instanceof Error && err.message === 'AI_NOT_CONFIGURED'
-          ? 'AI_NOT_CONFIGURED'
-          : 'AI_DESK_ERROR';
+    } catch {
       await emit({
         event: 'error',
         data: {
-          code,
+          code: 'AI_DESK_ERROR',
           message:
-            code === 'AI_NOT_CONFIGURED'
-              ? 'AI provider credentials are missing on the server.'
-              : 'AI Market Desk encountered an upstream delay. Please retry in a few seconds.',
+            'AI Market Desk encountered an unexpected error. Please retry.',
         },
       });
     }

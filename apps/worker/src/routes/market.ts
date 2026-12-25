@@ -318,7 +318,28 @@ interface Binance24hrTickerRaw {
 }
 
 const EXCLUDED_LEVERAGED_SUFFIXES = ['UPUSDT', 'DOWNUSDT', 'BULLUSDT', 'BEARUSDT'];
-const TICKERS_CACHE_KEY = 'https://cache.nextrate.internal/v2/market-tickers-250';
+const TICKERS_CACHE_KEY = 'https://cache.nextrate.internal/v2/market-tickers-all';
+
+async function fetchBinance24hrWithMirror(): Promise<Binance24hrTickerRaw[]> {
+  const endpoints = [
+    'https://data-api.binance.vision/api/v3/ticker/24hr',
+    'https://api-gcp.binance.com/api/v3/ticker/24hr',
+  ];
+  for (const url of endpoints) {
+    try {
+      const res = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!res.ok) continue;
+      const json = (await res.json()) as Binance24hrTickerRaw[];
+      if (Array.isArray(json) && json.length > 0) return json;
+    } catch {
+      // Try next mirror
+    }
+  }
+  throw new Error('BINANCE_TICKERS_UNAVAILABLE');
+}
 
 marketRoutes.get('/tickers', async (c) => {
   const cache = (caches as unknown as { default?: Cache }).default;
@@ -339,22 +360,7 @@ marketRoutes.get('/tickers', async (c) => {
   }
 
   try {
-    const res = await fetch(
-      'https://data-api.binance.vision/api/v3/ticker/24hr',
-      {
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(7000),
-      },
-    );
-
-    if (!res.ok) {
-      throw new Error(`BINANCE_TICKERS_${res.status}`);
-    }
-
-    const raw = (await res.json()) as Binance24hrTickerRaw[];
-    if (!Array.isArray(raw)) {
-      throw new Error('BINANCE_TICKERS_INVALID');
-    }
+    const raw = await fetchBinance24hrWithMirror();
 
     const filtered: DynamicTickerItem[] = [];
     for (const row of raw) {
@@ -386,16 +392,15 @@ marketRoutes.get('/tickers', async (c) => {
     }
 
     filtered.sort((a, b) => b.quoteVolume24h - a.quoteVolume24h);
-    const top250 = filtered.slice(0, 250);
 
     const payload = {
       source: 'binance' as const,
-      count: top250.length,
+      count: filtered.length,
       fetchedAt: Date.now(),
-      tickers: top250,
+      tickers: filtered,
     };
 
-    if (cache && top250.length > 0) {
+    if (cache && filtered.length > 0) {
       await cache.put(
         cacheReq,
         new Response(JSON.stringify(payload), {

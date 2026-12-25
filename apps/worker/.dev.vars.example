@@ -1,15 +1,24 @@
 # Copy to .dev.vars for local `wrangler dev` (NEVER commit .dev.vars)
 GROQ_API_KEY=gsk_your_groq_api_key_here
+ADMIN_EMAILS=you@example.com
 
 # Supabase (Project Settings -> API)
 SUPABASE_URL=https://your-project-id.supabase.co
 SUPABASE_ANON_KEY=your_supabase_anon_key
 SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
 
-# Razorpay (Dashboard -> Settings -> API Keys & Webhooks)
-RAZORPAY_KEY_ID=rzp_test_your_key_id
-RAZORPAY_KEY_SECRET=your_razorpay_key_secret
-RAZORPAY_WEBHOOK_SECRET=your_razorpay_webhook_secret
+# Optional Secondary Free-Tier AI Failover & Gateway
+GEMINI_API_KEY=
+OPENROUTER_API_KEY=
+CF_AI_GATEWAY_URL=
+
+# Optional Cloud Alert Dispatch (Telegram Bot)
+TELEGRAM_BOT_TOKEN=
+
+# Optional Razorpay Billing
+RAZORPAY_KEY_ID=
+RAZORPAY_KEY_SECRET=
+RAZORPAY_WEBHOOK_SECRET=
 
 # Optional Sentry DSN for server error forwarding
 SENTRY_DSN=

@@ -6,6 +6,7 @@ import {
   KlinesResponseSchema,
   OddsResponseSchema,
   SSEEventSchema,
+  StrategyExplainResponseSchema,
   TickersResponseSchema,
   VerifyPaymentResponseSchema,
   type ChatRequest,
@@ -17,6 +18,8 @@ import {
   type FeatureFlags,
   type KlinesResponse,
   type SSEEvent,
+  type StrategyExplainRequest,
+  type StrategyExplainResponse,
   type TickersResponse,
   type Timeframe,
   type VerifyPaymentRequest,
@@ -256,4 +259,59 @@ export async function updateAdminFlag(
 
   const json = (await res.json()) as { flags?: unknown };
   return FeatureFlagsSchema.parse(json.flags);
+}
+
+export interface AdminStatsResponse {
+  aiCredits: {
+    cacheHits: number;
+    dedupedHits: number;
+    upstreamCalls: number;
+    deterministicFallbacks: number;
+    totalRequests: number;
+    savedPercent: number;
+  };
+  flags: FeatureFlags;
+  providers: {
+    groq: boolean;
+    gemini: boolean;
+    openrouter: boolean;
+    cfAiGateway: boolean;
+    telegramBot: boolean;
+  };
+  timestamp: number;
+}
+
+export async function fetchAdminStats(
+  accessToken: string,
+): Promise<AdminStatsResponse> {
+  const res = await fetch(apiUrl('/api/admin/stats'), {
+    cache: 'no-store',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch admin stats (${res.status})`);
+  }
+  return (await res.json()) as AdminStatsResponse;
+}
+
+export async function fetchStrategyExplain(
+  request: StrategyExplainRequest,
+  accessToken: string | null,
+): Promise<StrategyExplainResponse> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  }
+  const res = await fetch(apiUrl('/api/ai/strategy-explain'), {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(request),
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(err?.error ?? `Strategy explainer error (${res.status})`);
+  }
+  return StrategyExplainResponseSchema.parse(await res.json());
 }

@@ -51,6 +51,14 @@ export const FeatureKeySchema = z.enum([
   'copilot_chat',
   'unlimited_alerts',
   'saved_reports',
+  'mtf_matrix',
+  'pro_screener',
+  'batch_converter',
+  'risk_backtester',
+  'portfolio_tracker',
+  'cloud_alerts',
+  'trader_playbook',
+  'strategy_explain',
 ]);
 export type FeatureKey = z.infer<typeof FeatureKeySchema>;
 
@@ -114,6 +122,13 @@ export const WatchlistItemSchema = z.object({
 });
 export type WatchlistItem = z.infer<typeof WatchlistItemSchema>;
 
+export const AlertDeliveryChannelSchema = z.enum([
+  'in_app',
+  'telegram',
+  'webhook',
+]);
+export type AlertDeliveryChannel = z.infer<typeof AlertDeliveryChannelSchema>;
+
 export const PriceAlertSchema = z.object({
   id: z.string().uuid(),
   user_id: z.string().uuid(),
@@ -121,10 +136,57 @@ export const PriceAlertSchema = z.object({
   target_price: z.number().positive(),
   direction: z.enum(['above', 'below']),
   is_active: z.boolean(),
+  delivery_channel: AlertDeliveryChannelSchema.default('in_app'),
+  webhook_url: z.string().nullable().default(null),
+  telegram_chat_id: z.string().nullable().default(null),
+  cooldown_minutes: z.number().int().min(1).max(1440).default(15),
   triggered_at: z.string().nullable(),
   created_at: z.string(),
 });
 export type PriceAlert = z.infer<typeof PriceAlertSchema>;
+
+export const PortfolioHoldingSchema = z.object({
+  id: z.string().uuid(),
+  user_id: z.string().uuid(),
+  asset_code: z.string().min(1).max(20),
+  asset_category: z.enum(['crypto', 'fiat', 'metal']),
+  quantity: z.number().positive(),
+  avg_buy_price_usd: z.number().nonnegative(),
+  notes: z.string().max(300).nullable().default(null),
+  created_at: z.string(),
+});
+export type PortfolioHolding = z.infer<typeof PortfolioHoldingSchema>;
+
+export const StrategyExplainRequestSchema = z.object({
+  symbol: z.string().min(2).max(20),
+  timeframe: z.string().min(1).max(10),
+  strategyId: z.string().min(2).max(40),
+  traderName: z.string().min(2).max(80),
+  strategyName: z.string().min(2).max(80),
+  status: z.enum(['MATCHING NOW', 'FORMING', 'NOT ALIGNED']),
+  spotPrice: z.number().positive(),
+  rules: z.array(
+    z.object({
+      label: z.string(),
+      passed: z.boolean(),
+      detail: z.string(),
+    }),
+  ),
+});
+export type StrategyExplainRequest = z.infer<typeof StrategyExplainRequestSchema>;
+
+export const StrategyExplainResponseSchema = z.object({
+  whoTheyAre: z.string(),
+  whatsHappeningNow: z.string(),
+  simpleAnalogy: z.string(),
+  beginnerTrap: z.string(),
+  disclaimer: z.string(),
+  modelUsed: z.string(),
+  cached: z.boolean(),
+});
+export type StrategyExplainResponse = z.infer<
+  typeof StrategyExplainResponseSchema
+>;
 
 export const SavedReportRowSchema = z.object({
   id: z.string().uuid(),
@@ -140,6 +202,7 @@ export const SavedReportRowSchema = z.object({
 export type SavedReportRow = z.infer<typeof SavedReportRowSchema>;
 
 export const FREE_DAILY_QUICK_SCANS = 3;
+export const FREE_DAILY_STRATEGY_EXPLAINS = 1;
 export const PRO_PLANS = {
   pro_monthly: {
     label: 'Pro Monthly',

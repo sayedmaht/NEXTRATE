@@ -1,11 +1,13 @@
 import {
   FREE_DAILY_QUICK_SCANS,
+  FREE_DAILY_STRATEGY_EXPLAINS,
   type FeatureGateResult,
   type FeatureKey,
   type UserProfile,
 } from '@nextrate/shared';
 
 const GUEST_SCAN_STORAGE_KEY = 'nextrate_guest_quick_scans_v2';
+const GUEST_EXPLAIN_STORAGE_KEY = 'nextrate_guest_strategy_explains_v2';
 
 interface GuestScanBucket {
   date: string;
@@ -38,6 +40,25 @@ export function incrementGuestQuickScansToday(): number {
     // Ignore storage failures
   }
   return next;
+}
+
+export function incrementGuestStrategyExplainsToday(): number {
+  let current = 0;
+  try {
+    const raw = localStorage.getItem(GUEST_EXPLAIN_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as GuestScanBucket;
+      current = parsed.date === todayUtc() ? parsed.count : 0;
+    }
+    const next = current + 1;
+    localStorage.setItem(
+      GUEST_EXPLAIN_STORAGE_KEY,
+      JSON.stringify({ date: todayUtc(), count: next }),
+    );
+    return next;
+  } catch {
+    return current + 1;
+  }
 }
 
 export function hasProOrAdminAccess(profile: UserProfile | null): boolean {
@@ -75,13 +96,41 @@ export function canUseFeature(
     }
 
     case 'deep_desk':
+    case 'mtf_matrix':
+    case 'pro_screener':
+    case 'batch_converter':
+    case 'risk_backtester':
+    case 'portfolio_tracker':
+    case 'cloud_alerts':
+    case 'trader_playbook':
       return {
         allowed: false,
         requiresAuth: !profile,
         requiresPro: true,
-        reason:
-          'Deep 4-Agent Desk (gpt-oss-120b) is unlocked with NextRate Pro.',
+        reason: 'This feature is unlocked with NextRate AI Pro.',
       };
+
+    case 'strategy_explain': {
+      let used = 0;
+      try {
+        const raw = localStorage.getItem(GUEST_EXPLAIN_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as GuestScanBucket;
+          used = parsed.date === todayUtc() ? parsed.count : 0;
+        }
+      } catch {
+        used = 0;
+      }
+      const remaining = Math.max(0, FREE_DAILY_STRATEGY_EXPLAINS - used);
+      return remaining > 0
+        ? { allowed: true, remainingQuickScans: remaining }
+        : {
+            allowed: false,
+            remainingQuickScans: 0,
+            requiresPro: true,
+            reason: `You've used your ${FREE_DAILY_STRATEGY_EXPLAINS} free Simple-English Strategy Explainer today. Upgrade to Pro for unlimited explainers.`,
+          };
+    }
 
     case 'saved_reports':
       return {
