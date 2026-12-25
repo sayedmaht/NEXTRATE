@@ -1,1 +1,26 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+*.tsbuildinfo
+
+# Cloudflare Wrangler
+.wrangler/
+.dev.vars
+
+# Environment & secrets
 .env
+.env.*
+!.env.example
+!.dev.vars.example
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+
+# Android / Bubblewrap signing artifacts
+*.jks
+*.keystore
+app-release-bundle.aab
+app-release-signed.apk

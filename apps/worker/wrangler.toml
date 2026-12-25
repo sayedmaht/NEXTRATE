@@ -1,0 +1,9 @@
+name = "nextrate-worker"
+main = "src/index.ts"
+compatibility_date = "2026-03-01"
+
+[vars]
+GROQ_DEEP_MODEL = "openai/gpt-oss-120b"
+GROQ_FAST_MODEL = "openai/gpt-oss-20b"
+GROQ_FALLBACK_MODEL = "qwen/qwen3.8-27b"
+ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"

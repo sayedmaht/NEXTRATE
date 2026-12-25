@@ -1,219 +1,120 @@
-<div align="center">
+# NextRate AI v2.0
 
-# ⚡ NextRate AI
+Production-grade, mobile-first real-time currency, crypto, metals & multi-agent quantitative intelligence terminal — built as a strict TypeScript + Zod monorepo for Cloudflare Workers, Cloudflare Pages, Supabase, Razorpay, PWA, and Android Bubblewrap APK (`com.example.nextrate`).
 
-### Real-Time Currency Converter with AI-Powered Predictions
-
-[![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
-[![Flask](https://img.shields.io/badge/Flask-3.1-000000?style=for-the-badge&logo=flask&logoColor=white)](https://flask.palletsprojects.com)
-[![Groq](https://img.shields.io/badge/Groq-Llama_3.3_70B-F55036?style=for-the-badge&logo=meta&logoColor=white)](https://groq.com)
-[![License](https://img.shields.io/badge/License-MIT-22d3ee?style=for-the-badge)](LICENSE)
-
-A premium dark-themed web application that converts currencies in real-time, provides AI-driven price predictions, and features an intelligent NLP-powered financial chatbot — all powered by **Meta's Llama 3.3 70B** via **Groq's blazing-fast inference**.
-
-[Features](#-features) · [Screenshots](#-screenshots) · [Quick Start](#-quick-start) · [API Keys](#-api-keys) · [Tech Stack](#-tech-stack) · [Deployment](#-deployment)
-
-</div>
+> Legacy v1 code is preserved untouched on the `legacy-v1-archive` Git branch.
 
 ---
 
-## ✨ Features
+## Architecture
 
-### 💱 Real-Time Currency Conversion
-- **56 fiat currencies** — USD, EUR, GBP, JPY, INR, and more
-- **120+ cryptocurrencies** — BTC, ETH, SOL, DOGE, and every major coin
-- Cross-conversion between fiat ↔ crypto with live exchange rates
-- Powered by **CoinGecko** and **ExchangeRate API**
-
-### 🔮 AI Price Predictions
-- **30-day price forecasts** for any currency
-- **Crypto analysis**: market cap, supply dynamics, volume, momentum
-- **Fiat analysis**: GDP growth, inflation, per capita income, debt-to-GDP
-- Confidence levels and key driving factors
-- Powered by **Groq LLM** (Llama 3.3 70B)
-
-### 🤖 NLP-Powered AI Chatbot
-- **Intent classification** — detects price checks, conversions, predictions, comparisons, education queries
-- **Entity extraction** — recognizes 80+ currency aliases (e.g., "Bitcoin" → BTC, "Rupee" → INR)
-- **Sentiment detection** — understands bullish/bearish context
-- **Live market data injection** — feeds real-time prices into AI responses
-- Detailed, markdown-formatted financial analysis
-
-### 📊 Market Dashboard
-- Live stats: total market cap, top gainers, currency counts
-- Trending cryptocurrency cards with 24h change
-- Popular fiat currencies with exchange rates
-- Historical price charts (7D, 30D, 90D, 1Y)
-
-### 🎨 Premium UI
-- **Aurora mesh gradient** dark backgrounds
-- **Glassmorphism** cards with ambient corner glow
-- **Neon gradient borders** (purple → cyan) on hover
-- **Outfit + JetBrains Mono** typography
-- Spring physics animations
-- Fully responsive (desktop, tablet, mobile)
-
----
-
-## 📸 Screenshots
-
-<div align="center">
-
-| Dashboard | Cryptocurrency Grid |
-|:---------:|:-------------------:|
-| ![Dashboard](https://via.placeholder.com/400x250/0b0e1a/22d3ee?text=Dashboard) | ![Crypto](https://via.placeholder.com/400x250/0b0e1a/22d3ee?text=Crypto+Grid) |
-
-| Currency Converter | AI Chatbot |
-|:------------------:|:----------:|
-| ![Converter](https://via.placeholder.com/400x250/0b0e1a/22d3ee?text=Converter) | ![Chatbot](https://via.placeholder.com/400x250/0b0e1a/22d3ee?text=AI+Chatbot) |
-
-</div>
-
-> 💡 *Replace the placeholder images above with actual screenshots from your running app.*
-
----
-
-## 🚀 Quick Start
-
-### Prerequisites
-- Python 3.10+
-- pip
-
-### Installation
-
-```bash
-# Clone the repository
-git clone https://github.com/yourusername/nextrate-ai.git
-cd nextrate-ai
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Set your Groq API key
-# Windows:
-set GROQ_API_KEY=your_groq_api_key_here
-# Linux/Mac:
-export GROQ_API_KEY=your_groq_api_key_here
-
-# Run the application
-python app.py
-```
-
-Open **http://localhost:5000** in your browser.
-
----
-
-## 🔑 API Keys
-
-| API | Purpose | Required? | Get Key |
-|-----|---------|:---------:|---------|
-| **Groq** | AI chatbot & predictions | Optional* | [console.groq.com](https://console.groq.com) |
-| CoinGecko | Crypto prices & data | Free (no key) | — |
-| ExchangeRate | Fiat exchange rates | Free (no key) | — |
-
-> \* A Groq API key is required for AI features (chatbot & predictions). All other features (converter, charts, market data) work fully without any API key.
-
----
-
-## 🛠 Tech Stack
-
-### Backend
-| Technology | Purpose |
-|-----------|---------|
-| **Flask** | Web server & REST API |
-| **Groq SDK** | LLM inference (Llama 3.3 70B) |
-| **Custom NLP Engine** | Intent classification, entity extraction, sentiment detection |
-| **CoinGecko API** | Cryptocurrency market data |
-| **ExchangeRate API** | Fiat currency exchange rates |
-
-### Frontend
-| Technology | Purpose |
-|-----------|---------|
-| **Vanilla JS** | Application logic, DOM manipulation |
-| **Chart.js** | Historical & prediction charts |
-| **CSS3** | Premium dark theme with glassmorphism |
-| **Outfit Font** | Modern typography |
-
----
-
-## 📁 Project Structure
-
-```
+```text
 nextrate-ai/
-├── app.py              # Flask server, API routes, caching
-├── agents.py           # Groq-powered AI agents (chatbot + predictions)
-├── nlp_engine.py       # NLP intent classifier & entity extractor
-├── requirements.txt    # Python dependencies
-├── templates/
-│   └── index.html      # Single-page application
-└── static/
-    ├── css/
-    │   └── style.css   # Premium dark theme (800+ lines)
-    └── js/
-        ├── app.js      # Core app logic, navigation, data fetching
-        ├── charts.js   # Chart.js configuration & rendering
-        └── chatbot.js  # Chatbot UI & message handling
+├── packages/shared/       # Canonical TypeScript + Zod schemas (market, telemetry, ai-desk, billing)
+├── apps/web/              # Vite + React 19 + Tailwind v4 + Lightweight Charts v5 + trading-signals + PWA
+├── apps/worker/           # Cloudflare Worker + Hono + Groq Strict JSON Schema + SSE + Razorpay WebCrypto
+└── supabase/schema.sql    # PostgreSQL schema, triggers, indexes & strict RLS
+```
+
+### Core Capabilities
+1. **Multi-Exchange Live WebSocket (`wsManager.ts`)**: Primary Binance Vision (`wss://data-stream.binance.vision/stream`) with automatic 6s watchdog failover to Coinbase Exchange (`wss://ws-feed.exchange.coinbase.com`), exponential backoff, and live header telemetry (`LIVE • XXms` / `FAILOVER` / `RECONNECTING`).
+2. **Zero-Rate-Limit Fiat & Metals (`fiatEngine.ts`)**: `fawazahmed0/exchange-api` via jsDelivr primary CDN + `currency-api.pages.dev` fallback (`cache: "no-store"`), cross-multiplied client-side with live crypto ticks.
+3. **Pro Financial Charting (`ProChart.tsx`)**: `lightweight-charts` v5 (`CandlestickSeries`, `HistogramSeries`, `createPriceLine`) with timeframe pills, crosshair OHLC HUD, live rightmost candle updates, AI auto-plotted levels toggle, and `data-lenis-prevent` touch safety.
+4. **Deterministic Quantitative Telemetry (`quantEngine.ts`)**: `trading-signals` calculates EMA(20/50), SuperTrend(10,3), RSI(14), MACD(12,26,9), Bollinger Bands(20,2), ATR(14)/ATR%, and Market Regime deterministically in browser and passes exact JSON to AI agents.
+5. **Streaming 4-Agent AI Market Desk (`POST /api/ai/desk`)**: SSE-streamed Quant Analyst → Bull Catalyst → Bear Skeptic → Chief Risk Officer with Groq Strict JSON Schema, multi-model failover (`openai/gpt-oss-120b` → `openai/gpt-oss-20b` → `qwen/qwen3.8-27b`), 25s Cloudflare Cache API protection, and deterministic NoFx Volatility Circuit Breaker (`OBSERVATION_ONLY`).
+6. **Telemetry-Grounded Copilot (`POST /api/ai/chat`)** & **Polymarket Crowd Odds (`GET /api/market/odds`)**.
+7. **Supabase Auth, Admin Bypass & Razorpay Pro**: Guest mode works immediately; Supabase unlocks Cloud Watchlists, Price Alerts, Saved Reports, `is_admin` bypass, and Razorpay Checkout verified with Web Crypto HMAC-SHA256.
+
+---
+
+## Local Development Setup
+
+### 1. Install Dependencies
+```bash
+npm install
+```
+
+### 2. Configure Worker Secrets (`apps/worker/.dev.vars`)
+Copy `apps/worker/.dev.vars.example` to `apps/worker/.dev.vars` and fill in:
+```env
+GROQ_API_KEY=gsk_...
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_ANON_KEY=...
+SUPABASE_SERVICE_ROLE_KEY=...
+RAZORPAY_KEY_ID=rzp_test_...
+RAZORPAY_KEY_SECRET=...
+RAZORPAY_WEBHOOK_SECRET=...
+```
+
+### 3. Configure Web Env (`apps/web/.env`)
+Copy `apps/web/.env.example` to `apps/web/.env`:
+```env
+VITE_API_BASE_URL=
+VITE_SUPABASE_URL=https://your-project.supabase.co
+VITE_SUPABASE_ANON_KEY=...
+```
+
+### 4. Apply Supabase SQL Schema
+Run [`supabase/schema.sql`](supabase/schema.sql) in the Supabase SQL Editor.
+To grant admin unlimited access to your own account:
+```sql
+update public.profiles set is_admin = true where email = 'your-email@example.com';
+```
+
+### 5. Start Local Servers
+In two terminals:
+```bash
+# Terminal 1 — Cloudflare Worker (http://127.0.0.1:8787)
+npm run dev:worker
+
+# Terminal 2 — Vite Web PWA (http://localhost:5173)
+npm run dev
 ```
 
 ---
 
-## 🌐 Deployment
+## Production Deployment (Cloudflare Workers + Pages)
 
-### Render (Recommended — Free)
-
-1. Push to GitHub
-2. Go to [render.com](https://render.com) → **New Web Service**
-3. Connect your repo
-4. Settings:
-   - **Build Command**: `pip install -r requirements.txt`
-   - **Start Command**: `gunicorn app:app`
-5. Add environment variable: `GROQ_API_KEY`
-6. Deploy!
-
-> Add `gunicorn` to `requirements.txt` before deploying:
-> ```
-> gunicorn==23.0.0
-> ```
-
-### Other Options
-- **Railway.app** — Auto-detects Flask, free tier
-- **PythonAnywhere** — Upload files directly, no Git needed
-- **DigitalOcean/AWS** — VPS with gunicorn + nginx
-
-### 📱 Mobile Access
-The app is fully responsive. After deploying, open the URL on your phone and **Add to Home Screen** for an app-like experience.
-
----
-
-## 🧠 NLP Pipeline
-
+### 1. Deploy Worker
+```bash
+cd apps/worker
+npx wrangler secret put GROQ_API_KEY
+npx wrangler secret put SUPABASE_URL
+npx wrangler secret put SUPABASE_ANON_KEY
+npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+npx wrangler secret put RAZORPAY_KEY_ID
+npx wrangler secret put RAZORPAY_KEY_SECRET
+npx wrangler secret put RAZORPAY_WEBHOOK_SECRET
+npx wrangler deploy
 ```
-User Message
-    │
-    ├─→ Intent Classification (8 intents: price_check, conversion, prediction, etc.)
-    ├─→ Currency Entity Extraction (80+ aliases mapped to symbols)
-    ├─→ Amount Parsing (extracts numeric values)
-    └─→ Sentiment Detection (positive/negative/neutral)
-           │
-           ▼
-    Context Builder → Injects live market data
-           │
-           ▼
-    Groq LLM (Llama 3.3 70B) → Rich markdown response
+Update `ALLOWED_ORIGINS` in `apps/worker/wrangler.toml` with your production Pages domain before deploying.
+
+### 2. Build & Deploy Web Frontend (Cloudflare Pages)
+Set `VITE_API_BASE_URL` to your deployed Worker URL (e.g. `https://nextrate-worker.your-subdomain.workers.dev`), then build:
+```bash
+npm run build
+npx wrangler pages deploy apps/web/dist --project-name=nextrate-ai
 ```
 
 ---
 
-## 📄 License
+## Android Bubblewrap APK (`com.example.nextrate`)
 
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
-
----
-
-<div align="center">
-
-**Built with ⚡ by NextRate AI**
-
-*Real-time data • AI predictions • Smart chatbot*
-
-</div>
+1. Install Bubblewrap CLI:
+   ```bash
+   npm install -g @bubblewrap/cli
+   ```
+2. Initialize TWA project from your deployed HTTPS manifest:
+   ```bash
+   bubblewrap init --manifest=https://<your-domain>/manifest.webmanifest
+   ```
+   Use package ID `com.example.nextrate`.
+3. Build signed APK / AAB:
+   ```bash
+   bubblewrap build
+   ```
+4. Extract your keystore SHA-256 fingerprint:
+   ```bash
+   keytool -list -v -keystore android.keystore -alias android
+   ```
+5. Paste the SHA-256 fingerprint into `apps/web/public/.well-known/assetlinks.json` and redeploy `apps/web/dist` so Chrome TWA opens fullscreen without an address bar.

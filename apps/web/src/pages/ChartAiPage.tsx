@@ -1,0 +1,164 @@
+import {
+  DEFAULT_CRYPTO_PAIRS,
+  type Candle,
+  type CrowdOdd,
+  type DeskMode,
+  type DeskReport,
+  type QuantTelemetry,
+  type Ticker,
+  type Timeframe,
+  type UserProfile,
+} from '@nextrate/shared';
+import { MessageSquareText } from 'lucide-react';
+import {
+  AiMarketDesk,
+  type DeskStreamState,
+} from '../components/AiMarketDesk';
+import { CrowdOddsCard } from '../components/CrowdOddsCard';
+import { ProChart } from '../components/ProChart';
+import { QuantStrip } from '../components/QuantStrip';
+
+interface ChartAiPageProps {
+  symbol: string;
+  timeframe: Timeframe;
+  candles: Candle[];
+  latestCandle: Candle | null;
+  candlesLoading: boolean;
+  ticker: Ticker | undefined;
+  telemetry: QuantTelemetry | null;
+  deskMode: DeskMode;
+  deskState: DeskStreamState;
+  odds: CrowdOdd[];
+  oddsLoading: boolean;
+  profile: UserProfile | null;
+  onSymbolChange: (symbol: string) => void;
+  onTimeframeChange: (tf: Timeframe) => void;
+  onDeskModeChange: (mode: DeskMode) => void;
+  onRunDesk: () => void;
+  onOpenProModal: () => void;
+  onOpenCopilot: () => void;
+  onSaveReport?: (report: DeskReport) => void;
+  savingReport?: boolean;
+  savedReportSuccess?: boolean;
+}
+
+export function ChartAiPage({
+  symbol,
+  timeframe,
+  candles,
+  latestCandle,
+  candlesLoading,
+  ticker,
+  telemetry,
+  deskMode,
+  deskState,
+  odds,
+  oddsLoading,
+  profile,
+  onSymbolChange,
+  onTimeframeChange,
+  onDeskModeChange,
+  onRunDesk,
+  onOpenProModal,
+  onOpenCopilot,
+  onSaveReport,
+  savingReport,
+  savedReportSuccess,
+}: ChartAiPageProps) {
+  const pairMeta =
+    DEFAULT_CRYPTO_PAIRS.find((p) => p.symbol === symbol) ??
+    DEFAULT_CRYPTO_PAIRS[0];
+  const pct = ticker?.changePercent24h ?? 0;
+  const up = pct >= 0;
+
+  return (
+    <div className="space-y-5">
+      {/* Top Asset Selector + Live Spot Header */}
+      <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-3xl px-4 py-3.5 sm:px-6">
+        <div className="flex flex-wrap items-center gap-3">
+          <select
+            value={symbol}
+            onChange={(e) => onSymbolChange(e.target.value)}
+            aria-label="Select Trading Pair"
+            className="rounded-xl border border-white/15 bg-slate-900/90 px-3 py-2 text-sm font-bold text-white focus:border-sky-400 focus:outline-none"
+          >
+            {DEFAULT_CRYPTO_PAIRS.map((p) => (
+              <option key={p.symbol} value={p.symbol}>
+                {p.base}/{p.quote} — {p.name}
+              </option>
+            ))}
+          </select>
+
+          <div className="tabular-nums">
+            <div className="text-xl font-bold text-white sm:text-2xl">
+              {ticker
+                ? `$${ticker.price.toLocaleString('en-US', {
+                    minimumFractionDigits: pairMeta.decimals,
+                    maximumFractionDigits: pairMeta.decimals,
+                  })}`
+                : telemetry?.price
+                  ? `$${telemetry.price.toLocaleString('en-US')}`
+                  : '—'}
+            </div>
+            <div className="flex items-center gap-2 text-xs">
+              <span className={up ? 'text-emerald-400' : 'text-rose-400'}>
+                {up ? '+' : ''}
+                {pct.toFixed(2)}% (24h)
+              </span>
+              {ticker && (
+                <span className="text-slate-500">• {ticker.source}</span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenCopilot}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/30 bg-sky-500/15 px-3.5 py-2 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/25"
+        >
+          <MessageSquareText className="h-4 w-4" />
+          <span>Ask AI Copilot</span>
+        </button>
+      </div>
+
+      {/* Desktop Split Pane */}
+      <div className="grid gap-5 xl:grid-cols-12">
+        <div className="space-y-4 xl:col-span-7">
+          <ProChart
+            symbol={symbol}
+            timeframe={timeframe}
+            candles={candles}
+            latestCandle={latestCandle}
+            aiLevels={deskState.verdict?.levels ?? null}
+            loading={candlesLoading}
+            onTimeframeChange={onTimeframeChange}
+          />
+          <QuantStrip telemetry={telemetry} />
+        </div>
+
+        <div className="space-y-4 xl:col-span-5">
+          <AiMarketDesk
+            symbol={symbol}
+            telemetry={telemetry}
+            mode={deskMode}
+            onModeChange={onDeskModeChange}
+            deskState={deskState}
+            profile={profile}
+            onRunDesk={onRunDesk}
+            onOpenProModal={onOpenProModal}
+            onSaveReport={onSaveReport}
+            savingReport={savingReport}
+            savedReportSuccess={savedReportSuccess}
+          />
+
+          <CrowdOddsCard
+            asset={pairMeta.base}
+            odds={odds}
+            loading={oddsLoading}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

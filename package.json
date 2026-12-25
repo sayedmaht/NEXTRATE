@@ -1,0 +1,22 @@
+{
+  "name": "nextrate-ai",
+  "version": "2.0.0",
+  "private": true,
+  "description": "NextRate AI v2.0 — Real-time Currency, Crypto & Multi-Agent Quantitative Intelligence",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@nextrate/web",
+    "dev:worker": "npm run dev --workspace=@nextrate/worker",
+    "build": "npm run build --workspace=@nextrate/shared && npm run build --workspace=@nextrate/web",
+    "build:shared": "npm run build --workspace=@nextrate/shared",
+    "build:web": "npm run build --workspace=@nextrate/web",
+    "typecheck": "npm run typecheck --workspace=@nextrate/shared && npm run typecheck --workspace=@nextrate/web && npm run typecheck --workspace=@nextrate/worker",
+    "deploy:worker": "npm run deploy --workspace=@nextrate/worker"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
