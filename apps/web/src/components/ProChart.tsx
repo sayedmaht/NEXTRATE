@@ -57,36 +57,35 @@ export function ProChart({
     time: string;
   } | null>(null);
 
-  // Initialize Lightweight Charts v5 instance
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
     const chart = createChart(el, {
       layout: {
-        background: { type: ColorType.Solid, color: 'transparent' },
-        textColor: '#94A3B8',
-        fontFamily: "'JetBrains Mono', monospace",
+        background: { type: ColorType.Solid, color: '#FFFFFF' },
+        textColor: '#1A1A1A',
+        fontFamily: "'Space Mono', monospace",
       },
       grid: {
-        vertLines: { color: 'rgba(255, 255, 255, 0.04)' },
-        horzLines: { color: 'rgba(255, 255, 255, 0.04)' },
+        vertLines: { color: 'rgba(26, 26, 26, 0.08)' },
+        horzLines: { color: 'rgba(26, 26, 26, 0.08)' },
       },
       crosshair: {
         vertLine: {
-          color: 'rgba(56, 189, 248, 0.35)',
-          labelBackgroundColor: '#0F172A',
+          color: '#3B82F6',
+          labelBackgroundColor: '#1A1A1A',
         },
         horzLine: {
-          color: 'rgba(56, 189, 248, 0.35)',
-          labelBackgroundColor: '#0F172A',
+          color: '#3B82F6',
+          labelBackgroundColor: '#1A1A1A',
         },
       },
       rightPriceScale: {
-        borderColor: 'rgba(255, 255, 255, 0.08)',
+        borderColor: '#1A1A1A',
       },
       timeScale: {
-        borderColor: 'rgba(255, 255, 255, 0.08)',
+        borderColor: '#1A1A1A',
         timeVisible: true,
         secondsVisible: false,
       },
@@ -104,11 +103,13 @@ export function ProChart({
     });
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: '#10B981',
-      downColor: '#F43F5E',
-      borderVisible: false,
-      wickUpColor: '#10B981',
-      wickDownColor: '#F43F5E',
+      upColor: '#16A34A',
+      downColor: '#DC2626',
+      borderVisible: true,
+      borderUpColor: '#1A1A1A',
+      borderDownColor: '#1A1A1A',
+      wickUpColor: '#1A1A1A',
+      wickDownColor: '#1A1A1A',
     });
 
     const volumeSeries = chart.addSeries(HistogramSeries, {
@@ -177,7 +178,6 @@ export function ProChart({
     };
   }, []);
 
-  // Load historical candles when pair/timeframe changes
   useEffect(() => {
     if (!candleSeriesRef.current || !volumeSeriesRef.current || candles.length === 0) {
       return;
@@ -199,15 +199,14 @@ export function ProChart({
         value: c.volume,
         color:
           c.close >= c.open
-            ? 'rgba(16, 185, 129, 0.28)'
-            : 'rgba(244, 63, 94, 0.28)',
+            ? 'rgba(22, 163, 74, 0.35)'
+            : 'rgba(220, 38, 38, 0.35)',
       })),
     );
 
     chartRef.current?.timeScale().fitContent();
   }, [candles]);
 
-  // Real-time rightmost candle update from WebSocket stream
   useEffect(() => {
     if (!latestCandle || !candleSeriesRef.current || !volumeSeriesRef.current) {
       return;
@@ -226,12 +225,11 @@ export function ProChart({
       value: latestCandle.volume,
       color:
         latestCandle.close >= latestCandle.open
-          ? 'rgba(16, 185, 129, 0.35)'
-          : 'rgba(244, 63, 94, 0.35)',
+          ? 'rgba(22, 163, 74, 0.4)'
+          : 'rgba(220, 38, 38, 0.4)',
     });
   }, [latestCandle]);
 
-  // Auto-plot AI levels via createPriceLine
   useEffect(() => {
     const series = candleSeriesRef.current;
     if (!series) return;
@@ -243,17 +241,13 @@ export function ProChart({
 
     if (!aiLevels || !showAiLevels) return;
 
-    const specs: Array<{
-      price: number;
-      color: string;
-      title: string;
-    }> = [
-      { price: aiLevels.target, color: '#38BDF8', title: 'AI Target' },
-      { price: aiLevels.resistance, color: '#F59E0B', title: 'AI Resistance' },
-      { price: aiLevels.support, color: '#10B981', title: 'AI Support' },
+    const specs = [
+      { price: aiLevels.target, color: '#2563EB', title: 'AI Target' },
+      { price: aiLevels.resistance, color: '#D97706', title: 'AI Resistance' },
+      { price: aiLevels.support, color: '#16A34A', title: 'AI Support' },
       {
         price: aiLevels.invalidation,
-        color: '#F43F5E',
+        color: '#DC2626',
         title: 'AI Invalidation',
       },
     ];
@@ -262,7 +256,7 @@ export function ProChart({
       series.createPriceLine({
         price: spec.price,
         color: spec.color,
-        lineWidth: 1,
+        lineWidth: 2,
         lineStyle: LineStyle.Dashed,
         axisLabelVisible: true,
         title: spec.title,
@@ -270,19 +264,21 @@ export function ProChart({
     );
   }, [aiLevels, showAiLevels, candles]);
 
-  const activeBar = hud ?? (candles[candles.length - 1]
-    ? {
-        price: candles[candles.length - 1].close,
-        open: candles[candles.length - 1].open,
-        high: candles[candles.length - 1].high,
-        low: candles[candles.length - 1].low,
-        close: candles[candles.length - 1].close,
-        time: 'Latest',
-      }
-    : null);
+  const activeBar =
+    hud ??
+    (candles[candles.length - 1]
+      ? {
+          price: candles[candles.length - 1].close,
+          open: candles[candles.length - 1].open,
+          high: candles[candles.length - 1].high,
+          low: candles[candles.length - 1].low,
+          close: candles[candles.length - 1].close,
+          time: 'Latest',
+        }
+      : null);
 
   return (
-    <div className="glass-card rounded-3xl p-4 sm:p-5">
+    <div className="neu-card-lg p-4 sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {TIMEFRAMES.map((tf) => (
@@ -290,10 +286,10 @@ export function ProChart({
               key={tf.id}
               type="button"
               onClick={() => onTimeframeChange(tf.id)}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+              className={`neu-btn px-2.5 py-1 text-xs font-bold ${
                 timeframe === tf.id
-                  ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40'
-                  : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white'
+                  ? 'bg-[#3B82F6] text-white'
+                  : 'bg-[#FFFFFF] text-[#1A1A1A]'
               }`}
             >
               {tf.label}
@@ -306,10 +302,10 @@ export function ProChart({
             <button
               type="button"
               onClick={() => setShowAiLevels((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+              className={`neu-btn inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold uppercase ${
                 showAiLevels
-                  ? 'border-sky-400/40 bg-sky-500/15 text-sky-300'
-                  : 'border-white/10 bg-white/5 text-slate-400'
+                  ? 'bg-[#FACC15] text-[#1A1A1A]'
+                  : 'bg-[#FFFFFF] text-[#52525B]'
               }`}
             >
               {showAiLevels ? (
@@ -320,39 +316,37 @@ export function ProChart({
               <span>{showAiLevels ? 'Hide AI Levels' : 'Show AI Levels'}</span>
             </button>
           )}
-          <span className="rounded-lg bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-300">
+          <span className="border-2 border-[#1A1A1A] bg-[#FFF8E7] px-2.5 py-1 text-[11px] font-bold text-[#1A1A1A]">
             {symbol}
           </span>
         </div>
       </div>
 
-      {/* Crosshair OHLC HUD */}
       {activeBar && (
-        <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400 tabular-nums">
-          <span className="text-slate-300">{activeBar.time}</span>
+        <div className="mb-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 border-2 border-[#1A1A1A] bg-[#FFF8E7] px-3 py-1.5 text-[11px] font-bold text-[#52525B] tabular-nums">
+          <span className="text-[#1A1A1A]">{activeBar.time}</span>
           <span>
-            O <strong className="text-slate-200">{activeBar.open.toFixed(2)}</strong>
+            O <strong className="text-[#1A1A1A]">{activeBar.open.toFixed(2)}</strong>
           </span>
           <span>
-            H <strong className="text-emerald-400">{activeBar.high.toFixed(2)}</strong>
+            H <strong className="text-[#16A34A]">{activeBar.high.toFixed(2)}</strong>
           </span>
           <span>
-            L <strong className="text-rose-400">{activeBar.low.toFixed(2)}</strong>
+            L <strong className="text-[#DC2626]">{activeBar.low.toFixed(2)}</strong>
           </span>
           <span>
-            C <strong className="text-white">{activeBar.close.toFixed(2)}</strong>
+            C <strong className="text-[#1A1A1A]">{activeBar.close.toFixed(2)}</strong>
           </span>
         </div>
       )}
 
-      {/* Touch-safe chart container (prevents Lenis scroll hijack) */}
       <div
         data-lenis-prevent
-        className="relative h-[320px] w-full touch-pan-y select-none sm:h-[380px]"
+        className="relative h-[320px] w-full touch-pan-y select-none border-2 border-[#1A1A1A] bg-[#FFFFFF] sm:h-[380px]"
       >
         <div ref={containerRef} className="h-full w-full" />
         {loading && candles.length === 0 && (
-          <div className="absolute inset-0 flex items-center justify-center rounded-2xl bg-black/40 text-xs text-slate-400">
+          <div className="absolute inset-0 flex items-center justify-center bg-[#FFFDF7]/85 text-xs font-bold uppercase text-[#1A1A1A]">
             Loading live market candles…
           </div>
         )}

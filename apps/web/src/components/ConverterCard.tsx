@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FiatRates, Ticker } from '@nextrate/shared';
-import { ArrowUpDown, RefreshCw, Sparkles } from 'lucide-react';
+import { ArrowUpDown, RefreshCw, Sparkles, Zap } from 'lucide-react';
 import {
   convertUniversalAmount,
   getAllConvertibleAssets,
@@ -94,20 +94,23 @@ export function ConverterCard({
   };
 
   return (
-    <div className="glass-card rounded-3xl p-5 sm:p-6">
+    <div className="neu-card-lg p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <span className="text-[11px] font-semibold uppercase tracking-widest text-sky-400">
-            Universal Live Converter
+          <span className="inline-block border-2 border-[#1A1A1A] bg-[#FACC15] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#1A1A1A]">
+            Live Spot Engine
           </span>
-          <h2 className="font-display text-lg font-bold text-white">
-            Crypto ↔ Fiat ↔ Metals
+          <h2 className="font-display mt-1.5 text-xl font-bold uppercase tracking-tight text-[#1A1A1A]">
+            💱 Currency Converter
           </h2>
+          <p className="text-xs font-medium text-[#52525B]">
+            Crypto ↔ 200+ Fiat Currencies ↔ Gold & Silver
+          </p>
         </div>
 
         <div className="flex items-center gap-2">
           {fiatRates && (
-            <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] font-medium text-slate-400">
+            <span className="border-2 border-[#1A1A1A] bg-[#FFF8E7] px-2.5 py-1 text-[10px] font-bold uppercase text-[#1A1A1A]">
               FX: {fiatRates.source} • {fiatRates.date}
             </span>
           )}
@@ -116,7 +119,7 @@ export function ConverterCard({
             onClick={onRefreshFiat}
             disabled={fiatRefreshing}
             title="Refresh FX rates"
-            className="rounded-full border border-white/10 bg-white/5 p-1.5 text-slate-300 transition hover:bg-white/10 disabled:opacity-50"
+            className="neu-btn bg-[#FFFFFF] p-2 text-[#1A1A1A] disabled:opacity-50"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${fiatRefreshing ? 'animate-spin' : ''}`}
@@ -126,19 +129,19 @@ export function ConverterCard({
       </div>
 
       {/* From box */}
-      <div className="mt-4 rounded-2xl border border-white/10 bg-black/30 p-3.5">
-        <div className="flex items-center justify-between text-[11px] text-slate-400">
-          <span>You Send</span>
+      <div className="mt-5 border-2 border-[#1A1A1A] bg-[#FFF8E7] p-3.5 shadow-[3px_3px_0_#1A1A1A]">
+        <div className="flex items-center justify-between text-[11px] font-bold uppercase text-[#52525B]">
+          <span>From</span>
           <span>Live Spot Cross</span>
         </div>
-        <div className="mt-2 flex items-center gap-3">
+        <div className="mt-2 flex flex-col gap-2.5 sm:flex-row sm:items-center">
           <select
             value={fromCode}
             onChange={(e) => onChangeFrom(e.target.value)}
             aria-label="From Currency"
-            className="rounded-xl border border-white/10 bg-slate-900/90 px-3 py-2 text-sm font-semibold text-white focus:border-sky-400 focus:outline-none"
+            className="neu-input px-3 py-2 text-sm font-bold"
           >
-            <optgroup label="Crypto">
+            <optgroup label="🪙 Crypto">
               {assets
                 .filter((a) => a.kind === 'crypto')
                 .map((a) => (
@@ -147,7 +150,7 @@ export function ConverterCard({
                   </option>
                 ))}
             </optgroup>
-            <optgroup label="Fiat & Metals">
+            <optgroup label="💵 Fiat & Metals">
               {assets
                 .filter((a) => a.kind !== 'crypto')
                 .map((a) => (
@@ -165,23 +168,23 @@ export function ConverterCard({
             value={amountInput}
             onChange={(e) => setAmountInput(e.target.value)}
             aria-label="Amount"
-            className="w-full bg-transparent text-right text-2xl font-bold text-white tabular-nums focus:outline-none"
+            className="neu-input w-full px-3 py-2 text-right text-2xl font-bold tabular-nums"
           />
         </div>
       </div>
 
       {/* Swap + Quick Chips */}
-      <div className="my-3 flex items-center justify-between gap-2">
+      <div className="my-3.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {QUICK_AMOUNTS.map((chip) => (
             <button
               key={chip}
               type="button"
               onClick={() => setAmountInput(String(chip))}
-              className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold tabular-nums transition ${
+              className={`neu-btn px-3 py-1 text-xs font-bold tabular-nums ${
                 amountInput === String(chip)
-                  ? 'border-sky-400/40 bg-sky-500/20 text-sky-300'
-                  : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                  ? 'bg-[#3B82F6] text-white'
+                  : 'bg-[#FFFFFF] text-[#1A1A1A]'
               }`}
             >
               {chip}
@@ -193,31 +196,31 @@ export function ConverterCard({
           type="button"
           onClick={handleSwap}
           aria-label="Swap currencies"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:border-sky-400/40 hover:bg-sky-500/20"
+          className="neu-btn inline-flex items-center gap-1.5 bg-[#FACC15] px-3.5 py-1.5 text-xs font-bold uppercase text-[#1A1A1A]"
         >
-          <ArrowUpDown className="h-3.5 w-3.5 text-sky-400" />
+          <ArrowUpDown className="h-3.5 w-3.5" />
           <span>Swap</span>
         </button>
       </div>
 
       {/* To box */}
-      <div className="rounded-2xl border border-white/10 bg-black/30 p-3.5">
-        <div className="flex items-center justify-between text-[11px] text-slate-400">
-          <span>You Receive (Live)</span>
+      <div className="border-2 border-[#1A1A1A] bg-[#FEF3C7] p-3.5 shadow-[3px_3px_0_#1A1A1A]">
+        <div className="flex items-center justify-between text-[11px] font-bold uppercase text-[#52525B]">
+          <span>To (Live Output)</span>
           {unitRate !== null && (
-            <span className="tabular-nums text-slate-300">
+            <span className="tabular-nums text-[#1A1A1A]">
               1 {fromCode} = {formatConvertedValue(unitRate)} {toCode}
             </span>
           )}
         </div>
-        <div className="mt-2 flex items-center justify-between gap-3">
+        <div className="mt-2 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <select
             value={toCode}
             onChange={(e) => onChangeTo(e.target.value)}
             aria-label="To Currency"
-            className="rounded-xl border border-white/10 bg-slate-900/90 px-3 py-2 text-sm font-semibold text-white focus:border-sky-400 focus:outline-none"
+            className="neu-input px-3 py-2 text-sm font-bold"
           >
-            <optgroup label="Fiat & Metals">
+            <optgroup label="💵 Fiat & Metals">
               {assets
                 .filter((a) => a.kind !== 'crypto')
                 .map((a) => (
@@ -226,7 +229,7 @@ export function ConverterCard({
                   </option>
                 ))}
             </optgroup>
-            <optgroup label="Crypto">
+            <optgroup label="🪙 Crypto">
               {assets
                 .filter((a) => a.kind === 'crypto')
                 .map((a) => (
@@ -238,12 +241,12 @@ export function ConverterCard({
           </select>
 
           <div
-            className={`text-right text-2xl font-bold tabular-nums transition-colors sm:text-3xl ${
+            className={`border-2 border-[#1A1A1A] bg-[#FFFFFF] px-3 py-2 text-right text-2xl font-bold tabular-nums sm:min-w-[210px] sm:text-3xl ${
               flashDir === 'up'
-                ? 'animate-tick-up text-emerald-400'
+                ? 'animate-tick-up text-[#16A34A]'
                 : flashDir === 'down'
-                  ? 'animate-tick-down text-rose-400'
-                  : 'text-white'
+                  ? 'animate-tick-down text-[#DC2626]'
+                  : 'text-[#1A1A1A]'
             }`}
           >
             {formatConvertedValue(output)}
@@ -251,16 +254,28 @@ export function ConverterCard({
         </div>
       </div>
 
-      {onOpenCopilot && (
+      {/* Action Footer */}
+      <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
         <button
           type="button"
-          onClick={onOpenCopilot}
-          className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-sky-400/25 bg-sky-500/10 py-2.5 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20"
+          onClick={onRefreshFiat}
+          className="neu-btn flex flex-1 items-center justify-center gap-2 bg-[#3B82F6] py-2.5 text-xs font-bold uppercase text-white"
         >
-          <Sparkles className="h-3.5 w-3.5" />
-          <span>Ask AI Copilot: Convert {fromCode} → {toCode} now or wait?</span>
+          <Zap className="h-4 w-4" />
+          <span>Sync Latest Spot</span>
         </button>
-      )}
+
+        {onOpenCopilot && (
+          <button
+            type="button"
+            onClick={onOpenCopilot}
+            className="neu-btn flex flex-1 items-center justify-center gap-2 bg-[#84CC16] py-2.5 text-xs font-bold uppercase text-[#1A1A1A]"
+          >
+            <Sparkles className="h-4 w-4" />
+            <span>Ask AI: {fromCode} → {toCode}?</span>
+          </button>
+        )}
+      </div>
     </div>
   );
 }

@@ -8,80 +8,69 @@ interface QuantStripProps {
 export function QuantStrip({ telemetry }: QuantStripProps) {
   if (!telemetry || telemetry.candleCount === 0) {
     return (
-      <div className="glass-card rounded-2xl p-3 text-xs text-slate-400">
+      <div className="neu-card p-3.5 text-xs font-semibold text-[#52525B]">
         Computing real-time RSI, MACD, EMA & Volatility telemetry…
       </div>
     );
   }
 
-  const regimeColor =
+  const regimeBadge =
     telemetry.regime === 'Trending Up'
-      ? 'text-emerald-400 border-emerald-500/25 bg-emerald-500/10'
+      ? 'bg-[#DCFCE7] text-[#15803D]'
       : telemetry.regime === 'Trending Down'
-        ? 'text-rose-400 border-rose-500/25 bg-rose-500/10'
+        ? 'bg-[#FFE4E6] text-[#BE123C]'
         : telemetry.regime === 'Extreme Volatility'
-          ? 'text-amber-300 border-amber-500/30 bg-amber-500/15'
-          : 'text-sky-300 border-sky-500/25 bg-sky-500/10';
+          ? 'bg-[#FEF08A] text-[#854D0E]'
+          : 'bg-[#DBEAFE] text-[#1D4ED8]';
 
   const rsiColor =
     telemetry.rsiZone === 'Overbought'
-      ? 'text-rose-400'
+      ? 'text-[#DC2626]'
       : telemetry.rsiZone === 'Oversold'
-        ? 'text-emerald-400'
-        : 'text-slate-100';
+        ? 'text-[#16A34A]'
+        : 'text-[#1A1A1A]';
 
   const macdPositive = (telemetry.macd.histogram ?? 0) >= 0;
 
   return (
-    <div className="glass-card grid grid-cols-2 gap-2.5 rounded-2xl p-3 sm:grid-cols-4">
-      {/* Regime */}
-      <div className="flex flex-col justify-between rounded-xl bg-white/[0.03] px-3 py-2">
-        <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-          <Activity className="h-3.5 w-3.5 text-sky-400" />
-          <span>Market Regime</span>
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="neu-card bg-[#FFF8E7] p-3">
+        <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-[#52525B]">
+          <Activity className="h-3.5 w-3.5 text-[#3B82F6]" />
+          <span>Regime</span>
         </div>
-        <div className="mt-1">
+        <div className="mt-1.5">
           <span
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${regimeColor}`}
+            className={`inline-flex items-center gap-1 border-2 border-[#1A1A1A] px-2 py-0.5 text-[11px] font-bold ${regimeBadge}`}
           >
-            {telemetry.regime === 'Trending Up' && (
-              <TrendingUp className="h-3 w-3" />
-            )}
-            {telemetry.regime === 'Trending Down' && (
-              <TrendingDown className="h-3 w-3" />
-            )}
+            {telemetry.regime === 'Trending Up' && <TrendingUp className="h-3 w-3" />}
+            {telemetry.regime === 'Trending Down' && <TrendingDown className="h-3 w-3" />}
             {telemetry.regime}
           </span>
         </div>
       </div>
 
-      {/* RSI */}
-      <div className="flex flex-col justify-between rounded-xl bg-white/[0.03] px-3 py-2">
-        <div className="flex items-center justify-between text-[11px] text-slate-400">
+      <div className="neu-card p-3">
+        <div className="flex items-center justify-between text-[11px] font-bold uppercase text-[#52525B]">
           <span className="flex items-center gap-1">
-            <Gauge className="h-3.5 w-3.5 text-sky-400" />
+            <Gauge className="h-3.5 w-3.5 text-[#3B82F6]" />
             RSI (14)
           </span>
-          <span className="text-[10px] uppercase tracking-wider text-slate-500">
-            {telemetry.rsiZone}
-          </span>
+          <span className="text-[10px]">{telemetry.rsiZone}</span>
         </div>
-        <div className={`mt-1 text-sm font-semibold tabular-nums ${rsiColor}`}>
+        <div className={`mt-1.5 text-base font-bold tabular-nums ${rsiColor}`}>
           {telemetry.rsi14 !== null ? telemetry.rsi14.toFixed(2) : '—'}
         </div>
       </div>
 
-      {/* MACD & EMA Stack */}
-      <div className="flex flex-col justify-between rounded-xl bg-white/[0.03] px-3 py-2">
-        <div className="flex items-center justify-between text-[11px] text-slate-400">
+      <div className="neu-card p-3">
+        <div className="flex items-center justify-between text-[11px] font-bold uppercase text-[#52525B]">
           <span>MACD Hist</span>
-          <span className="text-[10px] text-slate-500">
-            EMA {telemetry.emaStack}
-          </span>
+          <span className="text-[10px]">EMA {telemetry.emaStack}</span>
         </div>
         <div
-          className={`mt-1 text-sm font-semibold tabular-nums ${
-            macdPositive ? 'text-emerald-400' : 'text-rose-400'
+          className={`mt-1.5 text-base font-bold tabular-nums ${
+            macdPositive ? 'text-[#16A34A]' : 'text-[#DC2626]'
           }`}
         >
           {telemetry.macd.histogram !== null
@@ -90,27 +79,22 @@ export function QuantStrip({ telemetry }: QuantStripProps) {
         </div>
       </div>
 
-      {/* Volatility ATR% */}
-      <div className="flex flex-col justify-between rounded-xl bg-white/[0.03] px-3 py-2">
-        <div className="flex items-center justify-between text-[11px] text-slate-400">
+      <div className="neu-card bg-[#FEF3C7] p-3">
+        <div className="flex items-center justify-between text-[11px] font-bold uppercase text-[#52525B]">
           <span className="flex items-center gap-1">
-            <Waves className="h-3.5 w-3.5 text-amber-400" />
+            <Waves className="h-3.5 w-3.5 text-[#EA580C]" />
             ATR %
           </span>
-          <span className="text-[10px] text-slate-500">
+          <span className="text-[10px]">
             BB {telemetry.bollinger.bandwidthPercent?.toFixed(2) ?? '—'}%
           </span>
         </div>
         <div
-          className={`mt-1 text-sm font-semibold tabular-nums ${
-            (telemetry.atrPercent ?? 0) >= 3.5
-              ? 'text-amber-300'
-              : 'text-slate-100'
+          className={`mt-1.5 text-base font-bold tabular-nums ${
+            (telemetry.atrPercent ?? 0) >= 3.5 ? 'text-[#EA580C]' : 'text-[#1A1A1A]'
           }`}
         >
-          {telemetry.atrPercent !== null
-            ? `${telemetry.atrPercent.toFixed(2)}%`
-            : '—'}
+          {telemetry.atrPercent !== null ? `${telemetry.atrPercent.toFixed(2)}%` : '—'}
         </div>
       </div>
     </div>

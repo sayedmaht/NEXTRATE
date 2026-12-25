@@ -73,14 +73,13 @@ export function ChartAiPage({
 
   return (
     <div className="space-y-5">
-      {/* Top Asset Selector + Live Spot Header */}
-      <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-3xl px-4 py-3.5 sm:px-6">
+      <div className="neu-card flex flex-wrap items-center justify-between gap-3 bg-[#FFF8E7] px-4 py-3.5 sm:px-5">
         <div className="flex flex-wrap items-center gap-3">
           <select
             value={symbol}
             onChange={(e) => onSymbolChange(e.target.value)}
             aria-label="Select Trading Pair"
-            className="rounded-xl border border-white/15 bg-slate-900/90 px-3 py-2 text-sm font-bold text-white focus:border-sky-400 focus:outline-none"
+            className="neu-input px-3 py-2 text-sm font-bold"
           >
             {DEFAULT_CRYPTO_PAIRS.map((p) => (
               <option key={p.symbol} value={p.symbol}>
@@ -90,7 +89,7 @@ export function ChartAiPage({
           </select>
 
           <div className="tabular-nums">
-            <div className="text-xl font-bold text-white sm:text-2xl">
+            <div className="text-xl font-bold text-[#1A1A1A] sm:text-2xl">
               {ticker
                 ? `$${ticker.price.toLocaleString('en-US', {
                     minimumFractionDigits: pairMeta.decimals,
@@ -100,13 +99,15 @@ export function ChartAiPage({
                   ? `$${telemetry.price.toLocaleString('en-US')}`
                   : '—'}
             </div>
-            <div className="flex items-center gap-2 text-xs">
-              <span className={up ? 'text-emerald-400' : 'text-rose-400'}>
+            <div className="flex items-center gap-2 text-xs font-bold">
+              <span className={up ? 'text-[#16A34A]' : 'text-[#DC2626]'}>
                 {up ? '+' : ''}
                 {pct.toFixed(2)}% (24h)
               </span>
               {ticker && (
-                <span className="text-slate-500">• {ticker.source}</span>
+                <span className="uppercase text-[#52525B]">
+                  • {ticker.source}
+                </span>
               )}
             </div>
           </div>
@@ -115,14 +116,13 @@ export function ChartAiPage({
         <button
           type="button"
           onClick={onOpenCopilot}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/30 bg-sky-500/15 px-3.5 py-2 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/25"
+          className="neu-btn inline-flex items-center gap-1.5 bg-[#84CC16] px-3.5 py-2 text-xs font-bold uppercase text-[#1A1A1A]"
         >
           <MessageSquareText className="h-4 w-4" />
           <span>Ask AI Copilot</span>
         </button>
       </div>
 
-      {/* Desktop Split Pane */}
       <div className="grid gap-5 xl:grid-cols-12">
         <div className="space-y-4 xl:col-span-7">
           <ProChart

@@ -2,10 +2,16 @@ import {
   ArrowLeftRight,
   Bookmark,
   CandlestickChart,
+  LayoutDashboard,
   TrendingUp,
 } from 'lucide-react';
 
-export type NavTab = 'convert' | 'markets' | 'chart-ai' | 'watchlist';
+export type NavTab =
+  | 'dashboard'
+  | 'convert'
+  | 'markets'
+  | 'chart-ai'
+  | 'watchlist';
 
 interface BottomGlassNavProps {
   activeTab: NavTab;
@@ -15,12 +21,13 @@ interface BottomGlassNavProps {
 const NAV_ITEMS: Array<{
   id: NavTab;
   label: string;
-  icon: typeof ArrowLeftRight;
+  icon: typeof LayoutDashboard;
 }> = [
+  { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
   { id: 'convert', label: 'Convert', icon: ArrowLeftRight },
   { id: 'markets', label: 'Markets', icon: TrendingUp },
-  { id: 'chart-ai', label: 'Chart & AI', icon: CandlestickChart },
-  { id: 'watchlist', label: 'Watchlist', icon: Bookmark },
+  { id: 'chart-ai', label: 'Chart/AI', icon: CandlestickChart },
+  { id: 'watchlist', label: 'Saved', icon: Bookmark },
 ];
 
 export function BottomGlassNav({
@@ -30,9 +37,9 @@ export function BottomGlassNav({
   return (
     <nav
       aria-label="Mobile Navigation"
-      className="safe-bottom-nav fixed inset-x-0 bottom-0 z-40 px-4 pt-2 lg:hidden"
+      className="safe-bottom-nav fixed inset-x-0 bottom-0 z-40 border-t-[3px] border-[#1A1A1A] bg-[#FFFFFF] px-1 pt-1.5 lg:hidden"
     >
-      <div className="glass-pill mx-auto flex max-w-md items-center justify-around rounded-2xl px-2 py-1.5">
+      <div className="mx-auto flex max-w-lg items-center justify-around gap-1">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
@@ -41,10 +48,10 @@ export function BottomGlassNav({
               key={item.id}
               type="button"
               onClick={() => onSelectTab(item.id)}
-              className={`flex flex-1 flex-col items-center gap-0.5 rounded-xl px-2 py-1.5 text-[11px] font-medium transition ${
+              className={`flex flex-1 flex-col items-center gap-0.5 border-2 px-1 py-1.5 text-[10px] font-bold uppercase tracking-tight transition ${
                 active
-                  ? 'bg-sky-500/15 text-sky-300 shadow-[inset_0_1px_0_rgba(56,189,248,0.25)]'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'border-[#1A1A1A] bg-[#FACC15] text-[#1A1A1A] shadow-[2px_2px_0_#1A1A1A]'
+                  : 'border-transparent text-[#52525B] hover:text-[#1A1A1A]'
               }`}
             >
               <Icon className="h-4 w-4" />

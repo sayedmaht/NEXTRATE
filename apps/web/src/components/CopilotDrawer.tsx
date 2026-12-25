@@ -83,20 +83,18 @@ export function CopilotDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-end bg-black/70 backdrop-blur-sm sm:items-stretch">
+    <div className="fixed inset-0 z-50 flex items-end justify-end bg-black/50 sm:items-stretch">
       <div
         data-lenis-prevent
-        className="glass-card-elevated flex h-[82vh] w-full flex-col rounded-t-3xl p-5 sm:h-full sm:max-w-md sm:rounded-l-3xl sm:rounded-tr-none"
+        className="flex h-[84vh] w-full flex-col border-t-[3px] border-[#1A1A1A] bg-[#FFFDF7] p-5 shadow-[-6px_0_0_#1A1A1A] sm:h-full sm:max-w-md sm:border-l-[3px] sm:border-t-0"
       >
-        <div className="flex items-center justify-between border-b border-white/10 pb-3">
+        <div className="flex items-center justify-between border-b-2 border-[#1A1A1A] pb-3">
           <div>
-            <div className="flex items-center gap-1.5 text-sky-400">
-              <Sparkles className="h-4 w-4" />
-              <span className="text-[11px] font-bold uppercase tracking-wider">
-                Telemetry-Grounded Copilot
-              </span>
+            <div className="inline-flex items-center gap-1.5 border-2 border-[#1A1A1A] bg-[#FACC15] px-2 py-0.5 text-[10px] font-bold uppercase text-[#1A1A1A]">
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>NextRate AI Copilot</span>
             </div>
-            <p className="mt-0.5 text-xs text-slate-400 tabular-nums">
+            <p className="mt-1 text-xs font-bold text-[#52525B] tabular-nums">
               {symbol} ({timeframe}) • Spot {spotPrice.toLocaleString()}
               {fiatContext
                 ? ` • 1 ${fiatContext.from} = ${fiatContext.rate.toFixed(4)} ${fiatContext.to}`
@@ -106,17 +104,16 @@ export function CopilotDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white"
+            className="neu-btn bg-[#FFE4E6] p-1.5 text-[#1A1A1A]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Messages */}
         <div className="my-4 flex-1 space-y-3 overflow-y-auto pr-1">
           {messages.length === 0 && (
             <div className="space-y-2">
-              <p className="text-xs text-slate-400">
+              <p className="text-xs font-bold text-[#52525B]">
                 Ask anything about the live ticker, FX rate, or computed RSI,
                 MACD, SuperTrend & ATR indicators:
               </p>
@@ -125,7 +122,7 @@ export function CopilotDrawer({
                   key={s}
                   type="button"
                   onClick={() => void submitPrompt(s)}
-                  className="block w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-left text-xs text-slate-200 transition hover:border-sky-400/30 hover:bg-sky-500/10"
+                  className="neu-card-hover block w-full px-3 py-2.5 text-left text-xs font-bold text-[#1A1A1A]"
                 >
                   {s}
                 </button>
@@ -136,10 +133,10 @@ export function CopilotDrawer({
           {messages.map((m, i) => (
             <div
               key={i}
-              className={`rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
+              className={`border-2 border-[#1A1A1A] px-3.5 py-2.5 text-xs font-medium leading-relaxed shadow-[2px_2px_0_#1A1A1A] ${
                 m.role === 'user'
-                  ? 'ml-8 bg-sky-500/20 text-sky-100'
-                  : 'mr-4 border border-white/10 bg-white/5 text-slate-200'
+                  ? 'ml-8 bg-[#DBEAFE] text-[#1A1A1A]'
+                  : 'mr-4 bg-[#FFFFFF] text-[#1A1A1A]'
               }`}
             >
               {m.content}
@@ -147,14 +144,14 @@ export function CopilotDrawer({
           ))}
 
           {loading && (
-            <div className="mr-8 flex items-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs text-slate-400">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
+            <div className="mr-8 flex items-center gap-2 border-2 border-[#1A1A1A] bg-[#FFF8E7] px-3.5 py-2.5 text-xs font-bold text-[#1A1A1A]">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#3B82F6]" />
               <span>Analyzing live telemetry…</span>
             </div>
           )}
 
           {error && (
-            <p className="rounded-xl bg-rose-500/15 px-3 py-2 text-xs text-rose-300">
+            <p className="border-2 border-[#1A1A1A] bg-[#FFE4E6] px-3 py-2 text-xs font-bold text-[#BE123C]">
               {error}
             </p>
           )}
@@ -166,17 +163,17 @@ export function CopilotDrawer({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={`Ask about ${symbol} or FX timing…`}
-            className="flex-1 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+            className="neu-input flex-1 px-3.5 py-2.5 text-xs font-medium"
           />
           <button
             type="submit"
             disabled={loading || !input.trim()}
-            className="rounded-xl bg-sky-500 p-2.5 text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
+            className="neu-btn bg-[#3B82F6] p-2.5 text-white disabled:opacity-50"
           >
             <Send className="h-4 w-4" />
           </button>
         </form>
-        <p className="mt-2 text-[10px] text-slate-500">
+        <p className="mt-2 text-[10px] font-medium text-[#52525B]">
           Informational & educational analysis only — not financial advice.
         </p>
       </div>

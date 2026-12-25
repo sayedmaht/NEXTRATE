@@ -57,10 +57,12 @@ export function ConvertPage({
       </div>
 
       <div className="space-y-5 lg:col-span-5">
-        <div className="glass-card rounded-3xl p-5">
+        <div className="neu-card p-5">
           <div className="mb-3 flex items-center gap-2">
-            <Globe2 className="h-4 w-4 text-emerald-400" />
-            <h3 className="font-display text-sm font-semibold text-white">
+            <span className="flex h-7 w-7 items-center justify-center border-2 border-[#1A1A1A] bg-[#84CC16]">
+              <Globe2 className="h-4 w-4 text-[#1A1A1A]" />
+            </span>
+            <h3 className="font-display text-sm font-bold uppercase text-[#1A1A1A]">
               Live Cross-Rate Matrix
             </h3>
           </div>
@@ -83,12 +85,12 @@ export function ConvertPage({
                     onChangeFrom(b.from);
                     onChangeTo(b.to);
                   }}
-                  className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3 text-left transition hover:border-sky-400/35 hover:bg-white/[0.06]"
+                  className="neu-card-hover p-3 text-left"
                 >
-                  <div className="text-[11px] font-medium text-slate-400">
+                  <div className="text-[11px] font-bold uppercase text-[#52525B]">
                     {b.label}
                   </div>
-                  <div className="mt-1 text-sm font-bold text-white tabular-nums">
+                  <div className="mt-1 text-sm font-bold text-[#1A1A1A] tabular-nums">
                     {unitRate !== null
                       ? unitRate >= 100
                         ? unitRate.toLocaleString('en-US', {

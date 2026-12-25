@@ -27,7 +27,7 @@ export function AuthModal({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!supabase) {
-      setError('Supabase credentials are not configured in .env yet.');
+      setError('Supabase environment variables are not configured yet.');
       return;
     }
 
@@ -51,7 +51,7 @@ export function AuthModal({
         });
         if (signUpErr) throw signUpErr;
         setNotice(
-          'Account created! Check your email for confirmation or sign in directly if email confirm is disabled.',
+          'Account created! Check your email to confirm, or sign in directly if email confirmation is disabled.',
         );
       }
     } catch (err) {
@@ -72,61 +72,61 @@ export function AuthModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
-      <div className="glass-card-elevated relative w-full max-w-md rounded-3xl p-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
+      <div className="neu-card-lg relative w-full max-w-md bg-[#FFFDF7] p-6">
         <button
           type="button"
           onClick={onClose}
-          className="absolute right-4 top-4 rounded-full p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white"
+          className="neu-btn absolute right-4 top-4 bg-[#FFE4E6] p-1.5 text-[#1A1A1A]"
         >
           <X className="h-4 w-4" />
         </button>
 
-        <div className="flex items-center gap-2 text-sky-400">
-          <Sparkles className="h-5 w-5" />
-          <span className="text-xs font-semibold uppercase tracking-wider">
-            NextRate Cloud Sync
-          </span>
+        <div className="inline-flex items-center gap-1.5 border-2 border-[#1A1A1A] bg-[#FACC15] px-2.5 py-1 text-[11px] font-bold uppercase text-[#1A1A1A]">
+          <Sparkles className="h-3.5 w-3.5" />
+          <span>NextRate Cloud Sync</span>
         </div>
 
-        <h2 className="font-display mt-2 text-xl font-bold text-white">
-          {mode === 'signin' ? 'Sign in to NextRate AI' : 'Create free account'}
+        <h2 className="font-display mt-3 text-2xl font-bold text-[#1A1A1A]">
+          {mode === 'signin' ? 'Sign In to NextRate AI' : 'Create Free Account'}
         </h2>
-        <p className="mt-1 text-xs text-slate-400">
+        <p className="mt-1 text-xs font-medium text-[#52525B]">
           {reason ??
             'Sync your Watchlist, Price Alerts, Saved AI Reports, and Pro plan across web & Android.'}
         </p>
 
         {!isSupabaseConfigured && (
-          <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+          <div className="mt-4 border-2 border-[#1A1A1A] bg-[#FEF08A] p-3 text-xs font-bold text-[#1A1A1A]">
             Guest mode is active. Set <code>VITE_SUPABASE_URL</code> and{' '}
-            <code>VITE_SUPABASE_ANON_KEY</code> in <code>apps/web/.env</code> to
-            enable cloud sign-in.
+            <code>VITE_SUPABASE_ANON_KEY</code> in Cloudflare Build variables to
+            enable sign-in.
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-3">
           <div>
-            <label className="mb-1 block text-xs text-slate-300">Email</label>
+            <label className="mb-1 block text-xs font-bold uppercase text-[#1A1A1A]">
+              Email
+            </label>
             <div className="relative">
-              <Mail className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+              <Mail className="absolute left-3 top-2.5 h-4 w-4 text-[#52525B]" />
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="trader@example.com"
-                className="w-full rounded-xl border border-white/10 bg-white/5 py-2 pl-9 pr-3 text-sm text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+                className="neu-input w-full py-2 pl-9 pr-3 text-sm font-medium"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1 block text-xs text-slate-300">
+            <label className="mb-1 block text-xs font-bold uppercase text-[#1A1A1A]">
               Password
             </label>
             <div className="relative">
-              <Lock className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+              <Lock className="absolute left-3 top-2.5 h-4 w-4 text-[#52525B]" />
               <input
                 type="password"
                 required
@@ -134,18 +134,18 @@ export function AuthModal({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full rounded-xl border border-white/10 bg-white/5 py-2 pl-9 pr-3 text-sm text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+                className="neu-input w-full py-2 pl-9 pr-3 text-sm font-medium"
               />
             </div>
           </div>
 
           {error && (
-            <p className="rounded-lg bg-rose-500/15 px-3 py-2 text-xs text-rose-300">
+            <p className="border-2 border-[#1A1A1A] bg-[#FFE4E6] px-3 py-2 text-xs font-bold text-[#BE123C]">
               {error}
             </p>
           )}
           {notice && (
-            <p className="rounded-lg bg-emerald-500/15 px-3 py-2 text-xs text-emerald-300">
+            <p className="border-2 border-[#1A1A1A] bg-[#DCFCE7] px-3 py-2 text-xs font-bold text-[#15803D]">
               {notice}
             </p>
           )}
@@ -153,7 +153,7 @@ export function AuthModal({
           <button
             type="submit"
             disabled={loading || !isSupabaseConfigured}
-            className="w-full rounded-xl bg-sky-500 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
+            className="neu-btn w-full bg-[#3B82F6] py-2.5 text-sm font-bold uppercase text-white disabled:opacity-50"
           >
             {loading
               ? 'Authenticating…'
@@ -167,19 +167,19 @@ export function AuthModal({
           type="button"
           disabled={!isSupabaseConfigured}
           onClick={handleGoogleLogin}
-          className="mt-3 w-full rounded-xl border border-white/10 bg-white/5 py-2.5 text-xs font-semibold text-slate-200 transition hover:bg-white/10 disabled:opacity-50"
+          className="neu-btn mt-3 w-full bg-[#FFFFFF] py-2.5 text-xs font-bold uppercase text-[#1A1A1A] disabled:opacity-50"
         >
           Continue with Google
         </button>
 
-        <div className="mt-4 text-center text-xs text-slate-400">
+        <div className="mt-4 text-center text-xs font-medium text-[#52525B]">
           {mode === 'signin' ? (
             <>
               New to NextRate AI?{' '}
               <button
                 type="button"
                 onClick={() => setMode('signup')}
-                className="font-semibold text-sky-400 hover:underline"
+                className="font-bold text-[#3B82F6] underline"
               >
                 Create account
               </button>
@@ -190,7 +190,7 @@ export function AuthModal({
               <button
                 type="button"
                 onClick={() => setMode('signin')}
-                className="font-semibold text-sky-400 hover:underline"
+                className="font-bold text-[#3B82F6] underline"
               >
                 Sign in
               </button>
