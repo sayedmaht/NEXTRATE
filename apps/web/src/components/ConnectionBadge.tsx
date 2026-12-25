@@ -21,15 +21,14 @@ export function ConnectionBadge({ telemetry }: ConnectionBadgeProps) {
       : 'bg-[#DC2626]';
 
   const label = isLive
-    ? `LIVE • ${telemetry.latencyMs ?? 28}ms`
+    ? 'LIVE'
     : isFailover
-      ? `FAILOVER (${telemetry.provider.toUpperCase()})`
+      ? 'FAILOVER'
       : 'RECONNECTING';
 
   return (
     <div
-      className={`inline-flex items-center gap-2 border-2 border-[#1A1A1A] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide shadow-[2px_2px_0_#1A1A1A] tabular-nums ${bgClass}`}
-      title={`Stream provider: ${telemetry.provider}`}
+      className={`inline-flex items-center gap-2 border-2 border-[#1A1A1A] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide shadow-[2px_2px_0_#1A1A1A] ${bgClass}`}
     >
       <span className={`inline-block h-2.5 w-2.5 border border-[#1A1A1A] ${dotClass}`} />
       <span>{label}</span>
