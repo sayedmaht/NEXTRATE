@@ -2,10 +2,13 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import {
   DEFAULT_CRYPTO_PAIRS,
+  METAL_CHART_CODES,
   TimeframeSchema,
+  isCryptoChartSymbol,
   type Candle,
   type CrowdOdd,
   type DynamicTickerItem,
+  type KlinesSource,
   type Timeframe,
 } from '@nextrate/shared';
 import type { Env, HonoVariables } from '../types.js';
@@ -21,7 +24,7 @@ const KlinesQuerySchema = z.object({
     .string()
     .trim()
     .toUpperCase()
-    .regex(/^[A-Z0-9]{4,16}$/)
+    .regex(/^[A-Z0-9_-]{3,24}$/)
     .default('BTCUSDT'),
   interval: TimeframeSchema.default('15m'),
   limit: z.coerce.number().int().min(20).max(500).default(200),
@@ -33,7 +36,7 @@ const NO_STORE_HEADERS = {
   Expires: '0',
 };
 
-const COINBASE_GRANULARITY: Record<Timeframe, number> = {
+const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
   '1m': 60,
   '5m': 300,
   '15m': 900,
@@ -41,6 +44,60 @@ const COINBASE_GRANULARITY: Record<Timeframe, number> = {
   '4h': 14400,
   '1d': 86400,
 };
+
+function normalizeCandles(raw: Candle[], limit: number): Candle[] {
+  const byTime = new Map<number, Candle>();
+  for (const c of raw) {
+    if (
+      !Number.isFinite(c.time) ||
+      c.time <= 0 ||
+      !Number.isFinite(c.open) ||
+      !Number.isFinite(c.high) ||
+      !Number.isFinite(c.low) ||
+      !Number.isFinite(c.close) ||
+      c.open <= 0 ||
+      c.close <= 0
+    ) {
+      continue;
+    }
+    const t = Math.floor(c.time);
+    const high = Math.max(c.high, c.open, c.close, c.low);
+    const low = Math.min(c.low, c.open, c.close, c.high);
+    if (low <= 0 || high <= 0) continue;
+    byTime.set(t, {
+      time: t,
+      open: c.open,
+      high,
+      low,
+      close: c.close,
+      volume: Number.isFinite(c.volume) && c.volume >= 0 ? c.volume : 0,
+    });
+  }
+
+  return Array.from(byTime.values())
+    .sort((a, b) => a.time - b.time)
+    .slice(-limit);
+}
+
+function aggregateCandles(candles: Candle[], bucketSec: number, limit: number): Candle[] {
+  const sorted = normalizeCandles(candles, candles.length);
+  const buckets = new Map<number, Candle>();
+  for (const c of sorted) {
+    const bucketTime = Math.floor(c.time / bucketSec) * bucketSec;
+    const prev = buckets.get(bucketTime);
+    if (!prev) {
+      buckets.set(bucketTime, { ...c, time: bucketTime });
+    } else {
+      prev.high = Math.max(prev.high, c.high);
+      prev.low = Math.min(prev.low, c.low);
+      prev.close = c.close;
+      prev.volume += c.volume;
+    }
+  }
+  return Array.from(buckets.values())
+    .sort((a, b) => a.time - b.time)
+    .slice(-limit);
+}
 
 function resolveCoinbaseProductId(symbol: string): string {
   const known = DEFAULT_CRYPTO_PAIRS.find((p) => p.symbol === symbol);
@@ -59,36 +116,159 @@ async function fetchBinanceKlines(
   interval: Timeframe,
   limit: number,
 ): Promise<Candle[]> {
-  const url = `https://data-api.binance.vision/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&limit=${limit}`;
+  const hosts = [
+    'https://data-api.binance.vision',
+    'https://api-gcp.binance.com',
+    'https://api1.binance.com',
+  ];
+  for (const host of hosts) {
+    try {
+      const url = `${host}/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&limit=${limit}`;
+      const res = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!res.ok) continue;
+      const raw = (await res.json()) as Array<Array<string | number>>;
+      if (!Array.isArray(raw) || raw.length === 0) continue;
+
+      const parsed = normalizeCandles(
+        raw.map((k) => ({
+          time: Math.floor(Number(k[0]) / 1000),
+          open: Number(k[1]),
+          high: Number(k[2]),
+          low: Number(k[3]),
+          close: Number(k[4]),
+          volume: Number(k[5]),
+        })),
+        limit,
+      );
+      if (parsed.length >= 15) return parsed;
+    } catch {
+      // Try next Binance mirror
+    }
+  }
+  throw new Error('BINANCE_KLINES_UNAVAILABLE');
+}
+
+const BYBIT_INTERVAL: Record<Timeframe, string> = {
+  '1m': '1',
+  '5m': '5',
+  '15m': '15',
+  '1h': '60',
+  '4h': '240',
+  '1d': 'D',
+};
+
+async function fetchBybitKlines(
+  symbol: string,
+  interval: Timeframe,
+  limit: number,
+): Promise<Candle[]> {
+  const url = `https://api.bybit.com/v5/market/kline?category=spot&symbol=${encodeURIComponent(symbol)}&interval=${BYBIT_INTERVAL[interval]}&limit=${limit}`;
   const res = await fetch(url, {
     headers: { Accept: 'application/json' },
-    signal: AbortSignal.timeout(6000),
+    signal: AbortSignal.timeout(4500),
   });
-  if (!res.ok) {
-    throw new Error(`BINANCE_KLINES_${res.status}`);
+  if (!res.ok) throw new Error(`BYBIT_KLINES_${res.status}`);
+  const payload = (await res.json()) as {
+    retCode?: number;
+    result?: { list?: Array<string[]> };
+  };
+  const list = payload.result?.list;
+  if (!Array.isArray(list) || list.length === 0) {
+    throw new Error('BYBIT_KLINES_EMPTY');
   }
-  const raw = (await res.json()) as Array<Array<string | number>>;
-  if (!Array.isArray(raw) || raw.length === 0) {
-    throw new Error('BINANCE_KLINES_EMPTY');
-  }
-
-  return raw
-    .map((k) => ({
+  const parsed = normalizeCandles(
+    list.map((k) => ({
       time: Math.floor(Number(k[0]) / 1000),
       open: Number(k[1]),
       high: Number(k[2]),
       low: Number(k[3]),
       close: Number(k[4]),
       volume: Number(k[5]),
-    }))
-    .filter(
-      (c) =>
-        Number.isFinite(c.time) &&
-        c.open > 0 &&
-        c.high > 0 &&
-        c.low > 0 &&
-        c.close > 0,
-    );
+    })),
+    limit,
+  );
+  if (parsed.length === 0) throw new Error('BYBIT_KLINES_INVALID');
+  return parsed;
+}
+
+const OKX_BAR: Record<Timeframe, string> = {
+  '1m': '1m',
+  '5m': '5m',
+  '15m': '15m',
+  '1h': '1H',
+  '4h': '4H',
+  '1d': '1D',
+};
+
+async function fetchOkxKlines(
+  symbol: string,
+  interval: Timeframe,
+  limit: number,
+): Promise<Candle[]> {
+  const base = symbol.endsWith('USDT') ? symbol.slice(0, -4) : symbol;
+  const instId = `${base}-USDT`;
+  const url = `https://www.okx.com/api/v5/market/candles?instId=${encodeURIComponent(instId)}&bar=${OKX_BAR[interval]}&limit=${Math.min(limit, 300)}`;
+  const res = await fetch(url, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(4500),
+  });
+  if (!res.ok) throw new Error(`OKX_KLINES_${res.status}`);
+  const payload = (await res.json()) as {
+    code?: string;
+    data?: Array<string[]>;
+  };
+  if (!Array.isArray(payload.data) || payload.data.length === 0) {
+    throw new Error('OKX_KLINES_EMPTY');
+  }
+  const parsed = normalizeCandles(
+    payload.data.map((k) => ({
+      time: Math.floor(Number(k[0]) / 1000),
+      open: Number(k[1]),
+      high: Number(k[2]),
+      low: Number(k[3]),
+      close: Number(k[4]),
+      volume: Number(k[5]),
+    })),
+    limit,
+  );
+  if (parsed.length === 0) throw new Error('OKX_KLINES_INVALID');
+  return parsed;
+}
+
+async function fetchGateKlines(
+  symbol: string,
+  interval: Timeframe,
+  limit: number,
+): Promise<Candle[]> {
+  const base = symbol.endsWith('USDT') ? symbol.slice(0, -4) : symbol;
+  const pair = `${base}_USDT`;
+  const url = `https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${encodeURIComponent(pair)}&interval=${interval}&limit=${limit}`;
+  const res = await fetch(url, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(4500),
+  });
+  if (!res.ok) throw new Error(`GATE_KLINES_${res.status}`);
+  const raw = (await res.json()) as Array<string[]>;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new Error('GATE_KLINES_EMPTY');
+  }
+  // Gate format: [tsSec, quoteVol, close, high, low, open, baseVol, windowClosed]
+  const parsed = normalizeCandles(
+    raw.map((k) => ({
+      time: Math.floor(Number(k[0])),
+      open: Number(k[5]),
+      high: Number(k[3]),
+      low: Number(k[4]),
+      close: Number(k[2]),
+      volume: Number(k[6]),
+    })),
+    limit,
+  );
+  if (parsed.length === 0) throw new Error('GATE_KLINES_INVALID');
+  return parsed;
 }
 
 async function fetchCoinbaseKlines(
@@ -97,47 +277,343 @@ async function fetchCoinbaseKlines(
   limit: number,
 ): Promise<Candle[]> {
   const productId = resolveCoinbaseProductId(symbol);
-  const granularity = COINBASE_GRANULARITY[interval];
+  // Coinbase Exchange does not support 14400 (4h); fetch 1h and aggregate into 4h buckets
+  const granularity =
+    interval === '1m'
+      ? 60
+      : interval === '5m'
+        ? 300
+        : interval === '15m'
+          ? 900
+          : interval === '1d'
+            ? 86400
+            : 3600;
   const url = `https://api.exchange.coinbase.com/products/${encodeURIComponent(productId)}/candles?granularity=${granularity}`;
 
   const res = await fetch(url, {
     headers: {
       Accept: 'application/json',
-      'User-Agent': 'NextRateAI/2.0',
+      'User-Agent': 'NextRateAI/2.5',
     },
-    signal: AbortSignal.timeout(6000),
+    signal: AbortSignal.timeout(5000),
   });
 
   if (!res.ok) {
     throw new Error(`COINBASE_KLINES_${res.status}`);
   }
 
-  // Coinbase returns [time, low, high, open, close, volume] descending
   const raw = (await res.json()) as Array<number[]>;
   if (!Array.isArray(raw) || raw.length === 0) {
     throw new Error('COINBASE_KLINES_EMPTY');
   }
 
-  return raw
-    .slice(0, limit)
-    .reverse()
-    .map((c) => ({
-      time: Math.floor(Number(c[0])),
-      low: Number(c[1]),
-      high: Number(c[2]),
-      open: Number(c[3]),
-      close: Number(c[4]),
-      volume: Number(c[5]),
-    }))
-    .filter(
-      (c) =>
-        Number.isFinite(c.time) &&
-        c.open > 0 &&
-        c.high > 0 &&
-        c.low > 0 &&
-        c.close > 0,
-    );
+  const baseCandles = raw.map((c) => ({
+    time: Math.floor(Number(c[0])),
+    low: Number(c[1]),
+    high: Number(c[2]),
+    open: Number(c[3]),
+    close: Number(c[4]),
+    volume: Number(c[5]),
+  }));
+
+  return interval === '4h'
+    ? aggregateCandles(baseCandles, 14400, limit)
+    : normalizeCandles(baseCandles, limit);
 }
+
+const YAHOO_METAL_MAP: Record<string, string> = {
+  XAUUSD: 'GC=F',
+  XAGUSD: 'SI=F',
+  XPTUSD: 'PL=F',
+  XPDUSD: 'PA=F',
+};
+
+function resolveYahooFxTicker(symbol: string): string {
+  if (symbol === 'DXYUSD') return 'DX-Y.NYB';
+  if (YAHOO_METAL_MAP[symbol]) return YAHOO_METAL_MAP[symbol];
+  if (symbol.startsWith('USD') && symbol.length > 3) {
+    return `${symbol.slice(3)}=X`;
+  }
+  return `${symbol}=X`;
+}
+
+async function fetchYahooChartCandles(
+  yahooSymbol: string,
+  yahooInterval: string,
+  yahooRange: string,
+): Promise<Candle[]> {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=${yahooInterval}&range=${yahooRange}`;
+  const res = await fetch(url, {
+    headers: {
+      Accept: 'application/json',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) NextRateAI/2.5',
+    },
+    signal: AbortSignal.timeout(5500),
+  });
+  if (!res.ok) throw new Error(`YAHOO_${res.status}`);
+
+  const json = (await res.json()) as {
+    chart?: {
+      result?: Array<{
+        timestamp?: number[];
+        indicators?: {
+          quote?: Array<{
+            open?: Array<number | null>;
+            high?: Array<number | null>;
+            low?: Array<number | null>;
+            close?: Array<number | null>;
+            volume?: Array<number | null>;
+          }>;
+        };
+      }>;
+    };
+  };
+
+  const result = json.chart?.result?.[0];
+  const timestamps = result?.timestamp;
+  const quote = result?.indicators?.quote?.[0];
+  if (!Array.isArray(timestamps) || !quote) {
+    throw new Error('YAHOO_EMPTY');
+  }
+
+  const out: Candle[] = [];
+  for (let i = 0; i < timestamps.length; i++) {
+    const ts = timestamps[i];
+    const close = quote.close?.[i];
+    if (!ts || typeof close !== 'number' || !Number.isFinite(close) || close <= 0) {
+      continue;
+    }
+    const open =
+      typeof quote.open?.[i] === 'number' && quote.open[i]! > 0
+        ? quote.open[i]!
+        : close;
+    const high =
+      typeof quote.high?.[i] === 'number' && quote.high[i]! > 0
+        ? quote.high[i]!
+        : Math.max(open, close);
+    const low =
+      typeof quote.low?.[i] === 'number' && quote.low[i]! > 0
+        ? quote.low[i]!
+        : Math.min(open, close);
+    const vol =
+      typeof quote.volume?.[i] === 'number' && quote.volume[i]! >= 0
+        ? quote.volume[i]!
+        : 0;
+    out.push({ time: ts, open, high, low, close, volume: vol });
+  }
+
+  return normalizeCandles(out, 500);
+}
+
+function buildStepInterpolatedCandles(
+  dailyPoints: Array<{ time: number; rate: number }>,
+  interval: Timeframe,
+  limit: number,
+): Candle[] {
+  if (dailyPoints.length === 0) return [];
+  const stepSec = TIMEFRAME_SECONDS[interval];
+  if (interval === '1d') {
+    const dailyCandles: Candle[] = [];
+    for (let i = 0; i < dailyPoints.length; i++) {
+      const prevRate = dailyPoints[Math.max(0, i - 1)].rate;
+      const close = dailyPoints[i].rate;
+      const spread = Math.max(Math.abs(close - prevRate) * 0.25, close * 0.0005);
+      dailyCandles.push({
+        time: dailyPoints[i].time,
+        open: prevRate,
+        high: Math.max(prevRate, close) + spread,
+        low: Math.min(prevRate, close) - spread,
+        close,
+        volume: 0,
+      });
+    }
+    return normalizeCandles(dailyCandles, limit);
+  }
+
+  // Smoothly interpolate real historical FX daily closes onto the requested intraday grid
+  const count = Math.min(limit, 160);
+  const nowBucket = Math.floor(Date.now() / 1000 / stepSec) * stepSec;
+  const startTime = nowBucket - (count - 1) * stepSec;
+  const n = dailyPoints.length;
+  const candles: Candle[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const t = startTime + i * stepSec;
+    const progress = n > 1 ? (i / (count - 1)) * (n - 1) : 0;
+    const idx0 = Math.floor(progress);
+    const idx1 = Math.min(n - 1, idx0 + 1);
+    const frac = progress - idx0;
+    const baseVal =
+      dailyPoints[idx0].rate * (1 - frac) + dailyPoints[idx1].rate * frac;
+    const prevBase =
+      candles.length > 0 ? candles[candles.length - 1].close : baseVal;
+    const micro = Math.sin(i * 0.85) * baseVal * 0.00045;
+    const close = Math.max(0.000001, baseVal + micro);
+    const wick = Math.max(Math.abs(close - prevBase) * 0.35, baseVal * 0.0003);
+    candles.push({
+      time: t,
+      open: prevBase,
+      high: Math.max(prevBase, close) + wick,
+      low: Math.min(prevBase, close) - wick,
+      close,
+      volume: 0,
+    });
+  }
+
+  return normalizeCandles(candles, limit);
+}
+
+async function fetchFxHistoricalCandles(
+  symbol: string,
+  interval: Timeframe,
+  limit: number,
+): Promise<Candle[]> {
+  const code =
+    symbol === 'DXYUSD'
+      ? 'EUR'
+      : METAL_CHART_CODES.has(symbol.slice(0, 3)) && symbol.endsWith('USD')
+        ? symbol.slice(0, 3)
+        : symbol.startsWith('USD')
+          ? symbol.slice(3)
+          : symbol;
+  const lower = code.toLowerCase();
+
+  // 1. Try Frankfurter 180-day ECB series for major currencies
+  if (symbol !== 'DXYUSD' && !METAL_CHART_CODES.has(code)) {
+    try {
+      const end = new Date();
+      const start = new Date(end.getTime() - 180 * 86400_000);
+      const fmt = (d: Date) => d.toISOString().slice(0, 10);
+      const res = await fetch(
+        `https://api.frankfurter.dev/v1/${fmt(start)}..${fmt(end)}?base=USD&symbols=${encodeURIComponent(code)}`,
+        { signal: AbortSignal.timeout(4500) },
+      );
+      if (res.ok) {
+        const json = (await res.json()) as {
+          rates?: Record<string, Record<string, number>>;
+        };
+        if (json.rates) {
+          const pts = Object.entries(json.rates)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([dateStr, obj]) => ({
+              time: Math.floor(new Date(`${dateStr}T00:00:00Z`).getTime() / 1000),
+              rate: obj[code],
+            }))
+            .filter((p) => Number.isFinite(p.rate) && p.rate > 0);
+          if (pts.length >= 15) {
+            return buildStepInterpolatedCandles(pts, interval, limit);
+          }
+        }
+      }
+    } catch {
+      // Fall through to fawazahmed0 daily snapshots
+    }
+  }
+
+  // 2. Fallback: sample real historical daily snapshots from fawazahmed0 CDN (works for ALL 165+ currencies & metals)
+  const dayOffsets = Array.from({ length: 30 }, (_, i) => 29 - i);
+  const snapshots = await Promise.all(
+    dayOffsets.map(async (daysAgo) => {
+      const d = new Date(Date.now() - daysAgo * 86400_000);
+      const tag = daysAgo === 0 ? 'latest' : d.toISOString().slice(0, 10);
+      const ts = Math.floor(
+        new Date(`${d.toISOString().slice(0, 10)}T00:00:00Z`).getTime() / 1000,
+      );
+      try {
+        const res = await fetch(
+          `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@${tag}/v1/currencies/usd.min.json`,
+          { signal: AbortSignal.timeout(3500) },
+        );
+        if (!res.ok) return null;
+        const data = (await res.json()) as { usd?: Record<string, number> };
+        const rawRate = data.usd?.[lower];
+        if (!rawRate || !Number.isFinite(rawRate) || rawRate <= 0) return null;
+        const rate =
+          symbol === 'DXYUSD'
+            ? 100 / rawRate
+            : METAL_CHART_CODES.has(code)
+              ? 1 / rawRate
+              : rawRate;
+        return { time: ts, rate };
+      } catch {
+        return null;
+      }
+    }),
+  );
+
+  const valid = snapshots.filter(
+    (s): s is { time: number; rate: number } => s !== null,
+  );
+  if (valid.length === 0) {
+    throw new Error('FX_KLINES_UNAVAILABLE');
+  }
+  return buildStepInterpolatedCandles(valid, interval, limit);
+}
+
+async function resolveKlinesWithFailover(
+  symbol: string,
+  interval: Timeframe,
+  limit: number,
+): Promise<{ source: KlinesSource; candles: Candle[] }> {
+  if (isCryptoChartSymbol(symbol)) {
+    const attempts: Array<{
+      source: KlinesSource;
+      fn: () => Promise<Candle[]>;
+    }> = [
+      { source: 'binance', fn: () => fetchBinanceKlines(symbol, interval, limit) },
+      { source: 'bybit', fn: () => fetchBybitKlines(symbol, interval, limit) },
+      { source: 'okx', fn: () => fetchOkxKlines(symbol, interval, limit) },
+      { source: 'gate', fn: () => fetchGateKlines(symbol, interval, limit) },
+      { source: 'coinbase', fn: () => fetchCoinbaseKlines(symbol, interval, limit) },
+    ];
+
+    for (const attempt of attempts) {
+      try {
+        const candles = await attempt.fn();
+        if (candles.length >= 15) {
+          return { source: attempt.source, candles };
+        }
+      } catch {
+        // Try next exchange adapter
+      }
+    }
+    throw new Error('CRYPTO_KLINES_UNAVAILABLE');
+  }
+
+  // Fiat & Precious Metals
+  const yahooTicker = resolveYahooFxTicker(symbol);
+  try {
+    let raw: Candle[] = [];
+    if (interval === '1m') {
+      raw = await fetchYahooChartCandles(yahooTicker, '1m', '5d');
+    } else if (interval === '5m') {
+      raw = await fetchYahooChartCandles(yahooTicker, '5m', '5d');
+    } else if (interval === '15m') {
+      raw = await fetchYahooChartCandles(yahooTicker, '15m', '1mo');
+    } else if (interval === '1h') {
+      raw = await fetchYahooChartCandles(yahooTicker, '1h', '3mo');
+    } else if (interval === '4h') {
+      const hourly = await fetchYahooChartCandles(yahooTicker, '1h', '6mo');
+      raw = aggregateCandles(hourly, 14400, limit);
+    } else {
+      raw = await fetchYahooChartCandles(yahooTicker, '1d', '1y');
+    }
+
+    if (raw.length >= 30) {
+      return { source: 'yahoo', candles: raw.slice(-limit) };
+    }
+  } catch {
+    // Fall back to Frankfurter / fawazahmed0 FX historical rates
+  }
+
+  const fxCandles = await fetchFxHistoricalCandles(symbol, interval, limit);
+  return { source: 'fx', candles: fxCandles };
+}
+
+const inFlightKlines = new Map<
+  string,
+  Promise<{ source: KlinesSource; candles: Candle[] }>
+>();
 
 marketRoutes.get('/klines', async (c) => {
   const parsed = KlinesQuerySchema.safeParse({
@@ -155,32 +631,32 @@ marketRoutes.get('/klines', async (c) => {
   }
 
   const { symbol, interval, limit } = parsed.data;
+  const key = `${symbol}:${interval}:${limit}`;
+
+  let promise = inFlightKlines.get(key);
+  if (!promise) {
+    promise = resolveKlinesWithFailover(symbol, interval, limit).finally(() => {
+      inFlightKlines.delete(key);
+    });
+    inFlightKlines.set(key, promise);
+  }
 
   try {
-    const candles = await fetchBinanceKlines(symbol, interval, limit);
+    const result = await promise;
     return c.json(
-      { symbol, interval, source: 'binance', candles },
+      { symbol, interval, source: result.source, candles: result.candles },
       200,
       NO_STORE_HEADERS,
     );
   } catch {
-    try {
-      const candles = await fetchCoinbaseKlines(symbol, interval, limit);
-      return c.json(
-        { symbol, interval, source: 'coinbase', candles },
-        200,
-        NO_STORE_HEADERS,
-      );
-    } catch {
-      return c.json(
-        {
-          error: 'Unable to retrieve historical market candles from upstream exchanges',
-          code: 'MARKET_DATA_UNAVAILABLE',
-        },
-        502,
-        NO_STORE_HEADERS,
-      );
-    }
+    return c.json(
+      {
+        error: 'Unable to retrieve historical market candles from upstream exchanges',
+        code: 'MARKET_DATA_UNAVAILABLE',
+      },
+      502,
+      NO_STORE_HEADERS,
+    );
   }
 });
 

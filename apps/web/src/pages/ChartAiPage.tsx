@@ -1,5 +1,9 @@
 import {
-  DEFAULT_CRYPTO_PAIRS,
+  METAL_CHART_CODES,
+  chartSymbolToAssetCode,
+  isCryptoChartSymbol,
+  toChartSymbol,
+  type AssetCatalogItem,
   type Candle,
   type CrowdOdd,
   type DeskMode,
@@ -18,6 +22,7 @@ import {
 } from '../components/AiMarketDesk';
 import { CrowdOddsCard } from '../components/CrowdOddsCard';
 import { MtfConfluenceCard } from '../components/MtfConfluenceCard';
+import { NeoBrutalAssetPicker } from '../components/NeoBrutalAssetPicker';
 import { ProChart } from '../components/ProChart';
 import { ProTradersPlaybook } from '../components/ProTradersPlaybook';
 import { QuantStrip } from '../components/QuantStrip';
@@ -26,6 +31,7 @@ import { RiskBacktestToolkit } from '../components/RiskBacktestToolkit';
 interface ChartAiPageProps {
   symbol: string;
   cryptoCatalog: DynamicTickerItem[];
+  assetCatalog: AssetCatalogItem[];
   timeframe: Timeframe;
   candles: Candle[];
   latestCandle: Candle | null;
@@ -54,6 +60,7 @@ interface ChartAiPageProps {
 export function ChartAiPage({
   symbol,
   cryptoCatalog,
+  assetCatalog,
   timeframe,
   candles,
   latestCandle,
@@ -78,58 +85,79 @@ export function ChartAiPage({
   savedReportSuccess,
   playbookSectionRef,
 }: ChartAiPageProps) {
-  const pairMeta =
-    DEFAULT_CRYPTO_PAIRS.find((p) => p.symbol === symbol) ??
-    DEFAULT_CRYPTO_PAIRS[0];
+  const isCrypto = isCryptoChartSymbol(symbol);
+  const assetCode = chartSymbolToAssetCode(symbol);
+  const isMetal = METAL_CHART_CODES.has(assetCode) && !isCrypto;
+
   const dynamicMatch = cryptoCatalog.find((c) => c.symbol === symbol);
-  const displayBase = dynamicMatch?.code ?? symbol.replace(/USDT$/, '');
-  const spotPrice = ticker?.price ?? telemetry?.price ?? dynamicMatch?.priceUsd ?? 0;
-  const displayDecimals = spotPrice > 0 && spotPrice < 1 ? 5 : pairMeta.decimals;
-  const pct = ticker?.changePercent24h ?? 0;
+  const catalogMatch = assetCatalog.find((a) => a.code === assetCode);
+
+  const fiatRate =
+    !isCrypto && !isMetal && assetCode !== 'USD'
+      ? fiatRates?.rates[assetCode.toLowerCase()]
+      : undefined;
+
+  const spotPrice =
+    ticker?.price ??
+    telemetry?.price ??
+    dynamicMatch?.priceUsd ??
+    (isMetal ? catalogMatch?.priceUsd : fiatRate) ??
+    candles[candles.length - 1]?.close ??
+    0;
+
+  const displayDecimals =
+    spotPrice >= 1000
+      ? 2
+      : spotPrice >= 1
+        ? 4
+        : spotPrice >= 0.01
+          ? 5
+          : spotPrice >= 0.0001
+            ? 6
+            : 8;
+
+  const candleFirst = candles[0]?.close ?? 0;
+  const candleLast = candles[candles.length - 1]?.close ?? 0;
+  const derivedPct =
+    candleFirst > 0 && candleLast > 0
+      ? ((candleLast - candleFirst) / candleFirst) * 100
+      : 0;
+  const pct = ticker?.changePercent24h ?? derivedPct;
   const up = pct >= 0;
+  const showDollarSign = isCrypto || isMetal;
 
   return (
     <div className="space-y-6">
       <div className="neu-card flex flex-wrap items-center justify-between gap-3 bg-[#FFF8E7] px-4 py-3.5 sm:px-5">
         <div className="flex flex-wrap items-center gap-3">
-          <select
-            value={symbol}
-            onChange={(e) => onSymbolChange(e.target.value)}
-            aria-label="Select Trading Pair"
-            className="neu-input max-w-[260px] px-3 py-2 text-sm font-bold"
-          >
-            {cryptoCatalog.length > 0
-              ? cryptoCatalog.map((c) => (
-                  <option key={c.symbol} value={c.symbol}>
-                    {c.code}/USDT — {c.name}
-                  </option>
-                ))
-              : DEFAULT_CRYPTO_PAIRS.map((p) => (
-                  <option key={p.symbol} value={p.symbol}>
-                    {p.base}/{p.quote} — {p.name}
-                  </option>
-                ))}
-          </select>
+          <div className="min-w-[210px] sm:min-w-[240px]">
+            <NeoBrutalAssetPicker
+              selectedCode={assetCode}
+              assets={assetCatalog}
+              onSelect={(code) => {
+                const picked = assetCatalog.find((a) => a.code === code);
+                onSymbolChange(toChartSymbol(code, picked?.category));
+              }}
+            />
+          </div>
 
           <div className="font-mono tabular-nums">
             <div className="text-xl font-bold text-[#111111] sm:text-2xl">
               {spotPrice > 0
-                ? `$${spotPrice.toLocaleString('en-US', {
+                ? `${showDollarSign ? '$' : ''}${spotPrice.toLocaleString('en-US', {
                     minimumFractionDigits: displayDecimals,
                     maximumFractionDigits: displayDecimals,
-                  })}`
+                  })}${!showDollarSign && assetCode !== 'USD' ? ` ${assetCode}` : ''}`
                 : '—'}
             </div>
             <div className="flex items-center gap-2 text-xs font-bold">
               <span className={up ? 'text-[#16A34A]' : 'text-[#DC2626]'}>
                 {up ? '+' : ''}
-                {pct.toFixed(2)}% (24h)
+                {pct.toFixed(2)}% ({isCrypto ? '24h' : timeframe})
               </span>
-              {ticker && (
-                <span className="uppercase text-[#52525B]">
-                  • {ticker.source}
-                </span>
-              )}
+              <span className="uppercase text-[#52525B]">
+                • {ticker ? ticker.source : isMetal ? 'Metal Spot' : 'FX Live'}
+              </span>
             </div>
           </div>
         </div>
@@ -189,7 +217,7 @@ export function ChartAiPage({
           />
 
           <CrowdOddsCard
-            asset={displayBase}
+            asset={assetCode}
             odds={odds}
             loading={oddsLoading}
           />

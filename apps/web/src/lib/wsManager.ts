@@ -149,8 +149,38 @@ export class MarketStreamManager {
     if (this.activeSymbol === normalized && this.activeInterval === interval) {
       return;
     }
+    const prevStream = this.activeSymbol.endsWith('USDT')
+      ? `${this.activeSymbol.toLowerCase()}@kline_${this.activeInterval}`
+      : null;
     this.activeSymbol = normalized;
     this.activeInterval = interval;
+
+    if (!normalized.endsWith('USDT')) {
+      return;
+    }
+
+    const nextStream = `${normalized.toLowerCase()}@kline_${interval}`;
+    if (
+      this.provider === 'binance' &&
+      this.ws &&
+      this.ws.readyState === WebSocket.OPEN &&
+      !this.disposed
+    ) {
+      try {
+        if (prevStream) {
+          this.ws.send(
+            JSON.stringify({ method: 'UNSUBSCRIBE', params: [prevStream], id: 1 }),
+          );
+        }
+        this.ws.send(
+          JSON.stringify({ method: 'SUBSCRIBE', params: [nextStream], id: 2 }),
+        );
+        return;
+      } catch {
+        // Fall through to reconnect if send fails
+      }
+    }
+
     if (this.provider === 'binance' && !this.disposed) {
       this.reconnectNow();
     }
@@ -328,8 +358,10 @@ export class MarketStreamManager {
   }
 
   private connectBinance(): void {
-    const activeKlineStream = `${this.activeSymbol.toLowerCase()}@kline_${this.activeInterval}`;
-    const url = `wss://data-stream.binance.vision:443/stream?streams=!miniTicker@arr/${activeKlineStream}`;
+    const activeKlineStream = this.activeSymbol.endsWith('USDT')
+      ? `/${this.activeSymbol.toLowerCase()}@kline_${this.activeInterval}`
+      : '';
+    const url = `wss://data-stream.binance.vision:443/stream?streams=!miniTicker@arr${activeKlineStream}`;
 
     try {
       const ws = new WebSocket(url);

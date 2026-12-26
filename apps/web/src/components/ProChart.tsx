@@ -10,7 +10,12 @@ import {
   type ISeriesApi,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import type { Candle, ChartLevels, Timeframe } from '@nextrate/shared';
+import {
+  formatChartPairLabel,
+  type Candle,
+  type ChartLevels,
+  type Timeframe,
+} from '@nextrate/shared';
 import { Eye, EyeOff } from 'lucide-react';
 
 interface ProChartProps {
@@ -46,8 +51,10 @@ export function ProChart({
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
   const priceLinesRef = useRef<IPriceLine[]>([]);
+  const lastPlottedTimeRef = useRef<number>(0);
 
   const [showAiLevels, setShowAiLevels] = useState(true);
+  const [precision, setPrecision] = useState(2);
   const [hud, setHud] = useState<{
     price: number;
     open: number;
@@ -179,12 +186,47 @@ export function ProChart({
   }, []);
 
   useEffect(() => {
-    if (!candleSeriesRef.current || !volumeSeriesRef.current || candles.length === 0) {
+    if (!candleSeriesRef.current || !volumeSeriesRef.current) {
       return;
     }
 
+    if (candles.length === 0) {
+      lastPlottedTimeRef.current = 0;
+      candleSeriesRef.current.setData([]);
+      volumeSeriesRef.current.setData([]);
+      return;
+    }
+
+    const byTime = new Map<number, Candle>();
+    for (const c of candles) {
+      if (Number.isFinite(c.time) && c.close > 0) {
+        byTime.set(c.time, c);
+      }
+    }
+    const ordered = Array.from(byTime.values()).sort((a, b) => a.time - b.time);
+    const refPrice = ordered[ordered.length - 1]?.close ?? 1;
+    const nextPrecision =
+      refPrice >= 1000
+        ? 2
+        : refPrice >= 1
+          ? 4
+          : refPrice >= 0.01
+            ? 5
+            : refPrice >= 0.0001
+              ? 6
+              : 8;
+    setPrecision(nextPrecision);
+
+    candleSeriesRef.current.applyOptions({
+      priceFormat: {
+        type: 'price',
+        precision: nextPrecision,
+        minMove: Math.pow(10, -nextPrecision),
+      },
+    });
+
     candleSeriesRef.current.setData(
-      candles.map((c) => ({
+      ordered.map((c) => ({
         time: c.time as UTCTimestamp,
         open: c.open,
         high: c.high,
@@ -194,7 +236,7 @@ export function ProChart({
     );
 
     volumeSeriesRef.current.setData(
-      candles.map((c) => ({
+      ordered.map((c) => ({
         time: c.time as UTCTimestamp,
         value: c.volume,
         color:
@@ -204,6 +246,7 @@ export function ProChart({
       })),
     );
 
+    lastPlottedTimeRef.current = ordered[ordered.length - 1]?.time ?? 0;
     chartRef.current?.timeScale().fitContent();
   }, [candles]);
 
@@ -211,6 +254,10 @@ export function ProChart({
     if (!latestCandle || !candleSeriesRef.current || !volumeSeriesRef.current) {
       return;
     }
+    if (latestCandle.time < lastPlottedTimeRef.current) {
+      return;
+    }
+    lastPlottedTimeRef.current = latestCandle.time;
 
     candleSeriesRef.current.update({
       time: latestCandle.time as UTCTimestamp,
@@ -317,7 +364,7 @@ export function ProChart({
             </button>
           )}
           <span className="border-2 border-[#1A1A1A] bg-[#FFF8E7] px-2.5 py-1 text-[11px] font-bold text-[#1A1A1A]">
-            {symbol}
+            {formatChartPairLabel(symbol)}
           </span>
         </div>
       </div>
@@ -326,16 +373,16 @@ export function ProChart({
         <div className="mb-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 border-2 border-[#1A1A1A] bg-[#FFF8E7] px-3 py-1.5 text-[11px] font-bold text-[#52525B] tabular-nums">
           <span className="text-[#1A1A1A]">{activeBar.time}</span>
           <span>
-            O <strong className="text-[#1A1A1A]">{activeBar.open.toFixed(2)}</strong>
+            O <strong className="text-[#1A1A1A]">{activeBar.open.toFixed(precision)}</strong>
           </span>
           <span>
-            H <strong className="text-[#16A34A]">{activeBar.high.toFixed(2)}</strong>
+            H <strong className="text-[#16A34A]">{activeBar.high.toFixed(precision)}</strong>
           </span>
           <span>
-            L <strong className="text-[#DC2626]">{activeBar.low.toFixed(2)}</strong>
+            L <strong className="text-[#DC2626]">{activeBar.low.toFixed(precision)}</strong>
           </span>
           <span>
-            C <strong className="text-[#1A1A1A]">{activeBar.close.toFixed(2)}</strong>
+            C <strong className="text-[#1A1A1A]">{activeBar.close.toFixed(precision)}</strong>
           </span>
         </div>
       )}

@@ -55,8 +55,14 @@ function detectPattern(candles: Candle[]): string {
   return 'Neutral Bar';
 }
 
-function evaluateFrame(tf: Timeframe, label: string, candles: Candle[]): TimeframeRow {
-  if (candles.length < 26) {
+function evaluateFrame(tf: Timeframe, label: string, rawCandles: Candle[]): TimeframeRow {
+  const byTime = new Map<number, Candle>();
+  for (const c of rawCandles) {
+    if (Number.isFinite(c.time) && c.close > 0) byTime.set(c.time, c);
+  }
+  const candles = Array.from(byTime.values()).sort((a, b) => a.time - b.time);
+
+  if (candles.length < 15) {
     return {
       tf,
       label,
@@ -72,19 +78,19 @@ function evaluateFrame(tf: Timeframe, label: string, candles: Candle[]): Timefra
   const highs = candles.map((c) => c.high);
   const lows = candles.map((c) => c.low);
 
-  const e20 = ema(closes, { period: 20 });
-  const e50 = ema(closes, { period: 50 });
+  const e20 = ema(closes, { period: Math.min(20, closes.length) });
+  const e50 = ema(closes, { period: Math.min(50, closes.length) });
   const rsiArr = rsi(closes, { period: 14 });
-  const macdRes = macd(closes);
-  const adxRes = adx(highs, lows, closes, { period: 14 });
+  const macdRes = candles.length >= 26 ? macd(closes) : null;
+  const adxRes = candles.length >= 20 ? adx(highs, lows, closes, { period: 14 }) : null;
 
   const lastClose = closes[closes.length - 1];
   const lastE20 = e20[e20.length - 1];
   const lastE50 = e50[e50.length - 1];
   const lastRsi = rsiArr[rsiArr.length - 1];
-  const lastMacd = macdRes.macdLine[macdRes.macdLine.length - 1];
-  const lastSig = macdRes.signalLine[macdRes.signalLine.length - 1];
-  const lastAdx = adxRes.adx[adxRes.adx.length - 1];
+  const lastMacd = macdRes ? macdRes.macdLine[macdRes.macdLine.length - 1] : NaN;
+  const lastSig = macdRes ? macdRes.signalLine[macdRes.signalLine.length - 1] : NaN;
+  const lastAdx = adxRes ? adxRes.adx[adxRes.adx.length - 1] : NaN;
 
   const trend: 'Bullish' | 'Bearish' | 'Mixed' =
     lastClose > lastE20 && lastE20 > lastE50
@@ -232,7 +238,11 @@ export function MtfConfluenceCard({
                       }`}
                     >
                       {r.macdHist !== null
-                        ? `${r.macdHist >= 0 ? '+' : ''}${r.macdHist.toFixed(3)}`
+                        ? `${r.macdHist >= 0 ? '+' : ''}${
+                            Math.abs(r.macdHist) > 0 && Math.abs(r.macdHist) < 0.001
+                              ? r.macdHist.toPrecision(2)
+                              : r.macdHist.toFixed(3)
+                          }`
                         : '—'}
                     </td>
                     <td className="py-2 pr-2 font-bold">

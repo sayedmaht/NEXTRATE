@@ -74,7 +74,12 @@ export function QuantStrip({ telemetry }: QuantStripProps) {
           }`}
         >
           {telemetry.macd.histogram !== null
-            ? `${macdPositive ? '+' : ''}${telemetry.macd.histogram.toFixed(4)}`
+            ? `${macdPositive ? '+' : ''}${
+                Math.abs(telemetry.macd.histogram) > 0 &&
+                Math.abs(telemetry.macd.histogram) < 0.01
+                  ? telemetry.macd.histogram.toPrecision(3)
+                  : telemetry.macd.histogram.toFixed(4)
+              }`
             : '—'}
         </div>
       </div>

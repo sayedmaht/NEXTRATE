@@ -18,6 +18,15 @@ function roundOpt(val: number | null, decimals = 4): number | null {
   return Math.round(val * factor) / factor;
 }
 
+function decimalsForPrice(price: number): number {
+  if (!Number.isFinite(price) || price <= 0) return 4;
+  if (price >= 100) return 4;
+  if (price >= 1) return 5;
+  if (price >= 0.01) return 6;
+  if (price >= 0.0001) return 8;
+  return 10;
+}
+
 function computeSuperTrend(
   candles: Candle[],
   period = 10,
@@ -85,10 +94,19 @@ function computeSuperTrend(
 export function computeQuantTelemetry(
   symbol: string,
   timeframe: Timeframe,
-  candles: Candle[],
+  rawCandles: Candle[],
 ): QuantTelemetry {
+  const byTime = new Map<number, Candle>();
+  for (const c of rawCandles) {
+    if (Number.isFinite(c.time) && c.close > 0) {
+      byTime.set(c.time, c);
+    }
+  }
+  const candles = Array.from(byTime.values()).sort((a, b) => a.time - b.time);
+
   const latestCandle = candles[candles.length - 1];
   const price = latestCandle?.close ?? 0;
+  const dec = decimalsForPrice(price);
 
   const ema20 = new FasterEMA(20);
   const ema50 = new FasterEMA(50);
@@ -118,8 +136,8 @@ export function computeQuantTelemetry(
     lastAtr = atr14.add({ high: c.high, low: c.low, close: c.close });
   }
 
-  const ema20Val = candles.length >= 20 ? roundOpt(lastEma20, 4) : null;
-  const ema50Val = candles.length >= 50 ? roundOpt(lastEma50, 4) : null;
+  const ema20Val = candles.length >= 20 ? roundOpt(lastEma20, dec) : null;
+  const ema50Val = candles.length >= 50 ? roundOpt(lastEma50, dec) : null;
 
   let emaStack: 'Bullish' | 'Bearish' | 'Mixed' = 'Mixed';
   if (ema20Val !== null && ema50Val !== null && price > 0) {
@@ -146,7 +164,7 @@ export function computeQuantTelemetry(
           ? 'Bearish'
           : 'Neutral';
 
-  const atrVal = lastAtr !== null ? roundOpt(lastAtr, 4) : null;
+  const atrVal = lastAtr !== null ? roundOpt(lastAtr, dec) : null;
   const atrPercent =
     atrVal !== null && price > 0 ? roundOpt((atrVal / price) * 100, 2) : null;
 
@@ -189,22 +207,22 @@ export function computeQuantTelemetry(
     rsi14: rsiVal,
     rsiZone,
     macd: {
-      macd: lastMacd ? roundOpt(lastMacd.macd, 4) : null,
-      signal: lastMacd ? roundOpt(lastMacd.signal, 4) : null,
-      histogram: lastMacd ? roundOpt(lastMacd.histogram, 4) : null,
+      macd: lastMacd ? roundOpt(lastMacd.macd, dec) : null,
+      signal: lastMacd ? roundOpt(lastMacd.signal, dec) : null,
+      histogram: lastMacd ? roundOpt(lastMacd.histogram, dec) : null,
       momentum: macdMomentum,
     },
     bollinger: {
-      upper: lastBb ? roundOpt(lastBb.upper, 4) : null,
-      middle: lastBb ? roundOpt(lastBb.middle, 4) : null,
-      lower: lastBb ? roundOpt(lastBb.lower, 4) : null,
+      upper: lastBb ? roundOpt(lastBb.upper, dec) : null,
+      middle: lastBb ? roundOpt(lastBb.middle, dec) : null,
+      lower: lastBb ? roundOpt(lastBb.lower, dec) : null,
       bandwidthPercent: bbBandwidth,
       percentB: bbPercentB,
     },
     atr14: atrVal,
     atrPercent,
     regime,
-    recentHigh: roundOpt(recentHigh, 4),
-    recentLow: roundOpt(recentLow, 4),
+    recentHigh: roundOpt(recentHigh, dec),
+    recentLow: roundOpt(recentLow, dec),
   };
 }

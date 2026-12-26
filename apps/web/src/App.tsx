@@ -11,6 +11,7 @@ import Lenis from 'lenis';
 import { Toaster, toast } from 'sonner';
 import {
   DEFAULT_FEATURE_FLAGS,
+  chartSymbolToAssetCode,
   type Candle,
   type CrowdOdd,
   type DeskMode,
@@ -328,7 +329,7 @@ export function App() {
     const asset =
       activeTab === 'convert'
         ? fromCode
-        : activeSymbol.replace(/USDT$/, '');
+        : chartSymbolToAssetCode(activeSymbol);
     setOddsLoading(true);
 
     void fetchCrowdOdds(asset).then((items) => {
@@ -1000,6 +1001,7 @@ export function App() {
                 <ChartAiPage
                   symbol={activeSymbol}
                   cryptoCatalog={cryptoCatalog}
+                  assetCatalog={assetCatalog}
                   timeframe={timeframe}
                   candles={candles}
                   latestCandle={latestCandle}
@@ -1192,7 +1194,10 @@ export function App() {
             symbol={activeSymbol}
             timeframe={timeframe}
             spotPrice={
-              tickers[activeSymbol]?.price ?? telemetry?.price ?? 1
+              tickers[activeSymbol]?.price ??
+              telemetry?.price ??
+              candles[candles.length - 1]?.close ??
+              1
             }
             change24hPercent={tickers[activeSymbol]?.changePercent24h}
             fiatContext={activeTab === 'convert' ? fiatPairConversion : undefined}

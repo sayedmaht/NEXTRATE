@@ -103,13 +103,76 @@ export const CrowdOddSchema = z.object({
 });
 export type CrowdOdd = z.infer<typeof CrowdOddSchema>;
 
+export const KlinesSourceSchema = z.enum([
+  'binance',
+  'coinbase',
+  'okx',
+  'bybit',
+  'gate',
+  'yahoo',
+  'fx',
+]);
+export type KlinesSource = z.infer<typeof KlinesSourceSchema>;
+
 export const KlinesResponseSchema = z.object({
   symbol: z.string(),
   interval: TimeframeSchema,
-  source: z.enum(['binance', 'coinbase']),
+  source: KlinesSourceSchema,
   candles: z.array(CandleSchema),
 });
 export type KlinesResponse = z.infer<typeof KlinesResponseSchema>;
+
+export const METAL_CHART_CODES = new Set(['XAU', 'XAG', 'XPT', 'XPD']);
+
+export function toChartSymbol(
+  code: string,
+  category?: AssetType,
+): string {
+  const upper = code.trim().toUpperCase();
+  if (!upper) return 'BTCUSDT';
+  if (upper.endsWith('USDT') && upper.length > 4) return upper;
+  if (upper === 'DXYUSD') return 'DXYUSD';
+  if (category === 'metal' || METAL_CHART_CODES.has(upper)) {
+    return `${upper}USD`;
+  }
+  if (category === 'fiat') {
+    return upper === 'USD' ? 'DXYUSD' : `USD${upper}`;
+  }
+  return `${upper}USDT`;
+}
+
+export function isCryptoChartSymbol(symbol: string): boolean {
+  const upper = symbol.trim().toUpperCase();
+  return upper.endsWith('USDT') && upper.length > 4;
+}
+
+export function chartSymbolToAssetCode(symbol: string): string {
+  const upper = symbol.trim().toUpperCase();
+  if (upper === 'DXYUSD') return 'USD';
+  if (upper.endsWith('USDT') && upper.length > 4) return upper.slice(0, -4);
+  if (upper.endsWith('USD') && METAL_CHART_CODES.has(upper.slice(0, -3))) {
+    return upper.slice(0, -3);
+  }
+  if (upper.startsWith('USD') && upper.length > 3) {
+    return upper.slice(3);
+  }
+  return upper;
+}
+
+export function formatChartPairLabel(symbol: string): string {
+  const upper = symbol.trim().toUpperCase();
+  if (upper === 'DXYUSD') return 'DXY / USD Index';
+  if (upper.endsWith('USDT') && upper.length > 4) {
+    return `${upper.slice(0, -4)}/USDT`;
+  }
+  if (upper.endsWith('USD') && METAL_CHART_CODES.has(upper.slice(0, -3))) {
+    return `${upper.slice(0, -3)}/USD`;
+  }
+  if (upper.startsWith('USD') && upper.length > 3) {
+    return `USD/${upper.slice(3)}`;
+  }
+  return upper;
+}
 
 export const OddsResponseSchema = z.object({
   asset: z.string(),

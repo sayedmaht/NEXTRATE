@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import type {
-  AssetCatalogItem,
-  FiatRates,
-  Ticker,
-  UserProfile,
-  WatchlistItem,
+import {
+  toChartSymbol,
+  type AssetCatalogItem,
+  type FiatRates,
+  type Ticker,
+  type UserProfile,
+  type WatchlistItem,
 } from '@nextrate/shared';
 import {
   ArrowLeftRight,
@@ -458,14 +459,26 @@ export function MarketsPage({
                   <div className="mt-1 font-mono text-lg font-bold text-[#111111] tabular-nums">
                     {rate ? `1 USD = ${rate.toFixed(4)} ${c.code}` : '—'}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onConvertPair('USD', c.code)}
-                    className="neu-btn mt-3 flex w-full items-center justify-center gap-1.5 bg-[#F7F6F2] py-1.5 text-xs font-bold uppercase text-[#111111]"
-                  >
-                    <ArrowLeftRight className="h-3.5 w-3.5" />
-                    <span>Convert USD → {c.code}</span>
-                  </button>
+                  <div className="mt-3 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSelectPairForChart(toChartSymbol(c.code, c.category))
+                      }
+                      className="neu-btn flex flex-1 items-center justify-center gap-1.5 bg-[#0095FF] py-1.5 text-xs font-bold uppercase text-white"
+                    >
+                      <CandlestickChart className="h-3.5 w-3.5" />
+                      <span>Chart &amp; AI</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onConvertPair('USD', c.code)}
+                      className="neu-btn flex flex-1 items-center justify-center gap-1.5 bg-[#F7F6F2] py-1.5 text-xs font-bold uppercase text-[#111111]"
+                    >
+                      <ArrowLeftRight className="h-3.5 w-3.5" />
+                      <span>Convert</span>
+                    </button>
+                  </div>
                 </div>
               );
             })}

@@ -42,20 +42,72 @@ export async function fetchMarketTickers(): Promise<TickersResponse> {
   return TickersResponseSchema.parse(await res.json());
 }
 
+const inFlightKlines = new Map<string, Promise<KlinesResponse>>();
+
+async function fetchDirectBinanceKlinesFallback(
+  symbol: string,
+  interval: Timeframe,
+  limit: number,
+): Promise<KlinesResponse> {
+  const url = `https://data-api.binance.vision/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&limit=${limit}`;
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) {
+    throw new Error(`Failed to load candles (${res.status})`);
+  }
+  const raw = (await res.json()) as Array<Array<string | number>>;
+  const candles = raw
+    .map((k) => ({
+      time: Math.floor(Number(k[0]) / 1000),
+      open: Number(k[1]),
+      high: Number(k[2]),
+      low: Number(k[3]),
+      close: Number(k[4]),
+      volume: Number(k[5]),
+    }))
+    .filter(
+      (c) =>
+        Number.isFinite(c.time) &&
+        c.time > 0 &&
+        c.open > 0 &&
+        c.high > 0 &&
+        c.low > 0 &&
+        c.close > 0,
+    );
+  return { symbol, interval, source: 'binance', candles };
+}
+
 export async function fetchKlines(
   symbol: string,
   interval: Timeframe,
   limit = 200,
 ): Promise<KlinesResponse> {
-  const url = apiUrl(
-    `/api/market/klines?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&limit=${limit}`,
-  );
-  const res = await fetch(url, { cache: 'no-store' });
-  if (!res.ok) {
-    throw new Error(`Failed to load candles (${res.status})`);
-  }
-  const json = await res.json();
-  return KlinesResponseSchema.parse(json);
+  const key = `${symbol.toUpperCase()}:${interval}:${limit}`;
+  const existing = inFlightKlines.get(key);
+  if (existing) return existing;
+
+  const task = (async () => {
+    const url = apiUrl(
+      `/api/market/klines?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&limit=${limit}`,
+    );
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        return KlinesResponseSchema.parse(json);
+      }
+    } catch {
+      // Fall back directly if crypto pair
+    }
+    if (symbol.toUpperCase().endsWith('USDT')) {
+      return fetchDirectBinanceKlinesFallback(symbol.toUpperCase(), interval, limit);
+    }
+    throw new Error(`Failed to load candles for ${symbol}`);
+  })().finally(() => {
+    inFlightKlines.delete(key);
+  });
+
+  inFlightKlines.set(key, task);
+  return task;
 }
 
 export async function fetchCrowdOdds(asset: string): Promise<CrowdOdd[]> {

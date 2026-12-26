@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { CrowdOdd } from '@nextrate/shared';
+import { toChartSymbol, type CrowdOdd } from '@nextrate/shared';
 import {
   ArrowLeftRight,
   Flame,
@@ -292,19 +292,27 @@ export function DashboardPage({
             </h2>
             <p className="text-xs font-medium text-[#52525B]">
               Zero-rate-limit global rates ({fiatCount} Fiat + {metalCount}{' '}
-              Metals) — click any card to launch the Converter
+              Metals) — click any card for Chart &amp; AI or quick Convert
             </p>
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {fiatAndMetalAssets.slice(0, 12).map((currency) => {
               const rate = fiatRates?.rates[currency.code.toLowerCase()];
+              const chartSym = toChartSymbol(currency.code, currency.category);
               return (
-                <button
+                <div
                   key={currency.code}
-                  type="button"
-                  onClick={() => onConvertPair('USD', currency.code)}
-                  className="neu-card-hover p-3.5 text-left"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onOpenPairChart(chartSym)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onOpenPairChart(chartSym);
+                    }
+                  }}
+                  className="neu-card-hover group cursor-pointer p-3.5 text-left"
                 >
                   <div className="flex items-center justify-between">
                     <span className="border border-[#111111] bg-[#F7F6F2] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#111111]">
@@ -329,7 +337,24 @@ export function DashboardPage({
                           })
                       : '—'}
                   </div>
-                </button>
+                  <div className="mt-2.5 flex items-center justify-between border-t border-[#E4E4E7] pt-2">
+                    <span className="text-[10px] font-bold uppercase text-[#52525B] group-hover:text-[#0095FF]">
+                      Chart &amp; AI →
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onConvertPair('USD', currency.code);
+                      }}
+                      className="inline-flex h-6 w-6 items-center justify-center border border-[#111111]/30 bg-[#F7F6F2] text-[#111111] transition hover:border-[#111111] hover:bg-[#FDE047]"
+                      title={`Convert USD to ${currency.code}`}
+                      aria-label={`Convert USD to ${currency.code}`}
+                    >
+                      <ArrowLeftRight className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
               );
             })}
           </div>
