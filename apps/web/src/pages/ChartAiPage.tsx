@@ -50,6 +50,7 @@ interface ChartAiPageProps {
   onDeskModeChange: (mode: DeskMode) => void;
   onRunDesk: () => void;
   onOpenProModal: () => void;
+  onOpenAuth?: (reason?: string) => void;
   onOpenCopilot: () => void;
   onSaveReport?: (report: DeskReport) => void;
   savingReport?: boolean;
@@ -79,6 +80,7 @@ export function ChartAiPage({
   onDeskModeChange,
   onRunDesk,
   onOpenProModal,
+  onOpenAuth,
   onOpenCopilot,
   onSaveReport,
   savingReport,
@@ -202,6 +204,7 @@ export function ChartAiPage({
             profile={profile}
             onRunDesk={onRunDesk}
             onOpenProModal={onOpenProModal}
+            onOpenAuth={onOpenAuth}
             onSaveReport={onSaveReport}
             savingReport={savingReport}
             savedReportSuccess={savedReportSuccess}
@@ -234,6 +237,7 @@ export function ChartAiPage({
           profile={profile}
           accessToken={accessToken}
           onUnlockPro={onOpenProModal}
+          onOpenAuth={onOpenAuth}
         />
       </div>
     </div>

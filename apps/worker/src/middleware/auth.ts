@@ -2,6 +2,7 @@ import { createMiddleware } from 'hono/factory';
 import {
   FREE_DAILY_QUICK_SCANS,
   FREE_DAILY_STRATEGY_EXPLAINS,
+  GUEST_DAILY_QUICK_SCANS,
   UserProfileSchema,
   type UserProfile,
 } from '@nextrate/shared';
@@ -235,6 +236,77 @@ export async function consumeStrategyExplainQuota(
   return {
     allowed: true,
     remaining: Math.max(0, FREE_DAILY_STRATEGY_EXPLAINS - nextUsed),
+  };
+}
+
+const guestQuotaMemory = new Map<string, { date: string; count: number }>();
+
+export async function consumeGuestIpQuota(
+  req: Request,
+  bucket: 'quick_scan' | 'strategy_explain',
+  dailyLimit: number = bucket === 'quick_scan'
+    ? GUEST_DAILY_QUICK_SCANS
+    : FREE_DAILY_STRATEGY_EXPLAINS,
+): Promise<{ allowed: boolean; remaining: number }> {
+  const rawIp =
+    req.headers.get('CF-Connecting-IP') ||
+    req.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ||
+    'unknown';
+  const ipKey = rawIp.replace(/[^a-zA-Z0-9:._-]/g, '') || 'unknown';
+  const today = new Date().toISOString().slice(0, 10);
+  const memKey = `${bucket}:${ipKey}`;
+
+  let used = 0;
+  const memEntry = guestQuotaMemory.get(memKey);
+  if (memEntry && memEntry.date === today) {
+    used = memEntry.count;
+  }
+
+  const cache = (caches as unknown as { default?: Cache }).default;
+  const cacheUrl = `https://ratelimit.nextrate.internal/guest/${bucket}/${encodeURIComponent(ipKey)}/${today}`;
+  const cacheReq = new Request(cacheUrl, { method: 'GET' });
+
+  if (cache && used === 0) {
+    try {
+      const hit = await cache.match(cacheReq);
+      if (hit) {
+        const data = (await hit.json()) as { count?: number };
+        if (typeof data.count === 'number' && data.count > used) {
+          used = data.count;
+        }
+      }
+    } catch {
+      // Ignore cache read failures
+    }
+  }
+
+  if (used >= dailyLimit) {
+    guestQuotaMemory.set(memKey, { date: today, count: used });
+    return { allowed: false, remaining: 0 };
+  }
+
+  const nextUsed = used + 1;
+  guestQuotaMemory.set(memKey, { date: today, count: nextUsed });
+
+  if (cache) {
+    try {
+      await cache.put(
+        cacheReq,
+        new Response(JSON.stringify({ count: nextUsed }), {
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'public, max-age=86400',
+          },
+        }),
+      );
+    } catch {
+      // Ignore cache write failures
+    }
+  }
+
+  return {
+    allowed: true,
+    remaining: Math.max(0, dailyLimit - nextUsed),
   };
 }
 

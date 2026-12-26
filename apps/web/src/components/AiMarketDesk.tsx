@@ -1,13 +1,15 @@
-import type {
-  AgentRole,
-  BearAgentOutput,
-  BullAgentOutput,
-  DeskMode,
-  DeskReport,
-  QuantAgentOutput,
-  QuantTelemetry,
-  RiskVerdict,
-  UserProfile,
+import {
+  FREE_DAILY_QUICK_SCANS,
+  GUEST_DAILY_QUICK_SCANS,
+  type AgentRole,
+  type BearAgentOutput,
+  type BullAgentOutput,
+  type DeskMode,
+  type DeskReport,
+  type QuantAgentOutput,
+  type QuantTelemetry,
+  type RiskVerdict,
+  type UserProfile,
 } from '@nextrate/shared';
 import {
   AlertTriangle,
@@ -44,6 +46,7 @@ interface AiMarketDeskProps {
   profile: UserProfile | null;
   onRunDesk: () => void;
   onOpenProModal: () => void;
+  onOpenAuth?: (reason?: string) => void;
   onSaveReport?: (report: DeskReport) => void;
   savingReport?: boolean;
   savedReportSuccess?: boolean;
@@ -58,6 +61,7 @@ export function AiMarketDesk({
   profile,
   onRunDesk,
   onOpenProModal,
+  onOpenAuth,
   onSaveReport,
   savingReport,
   savedReportSuccess,
@@ -133,7 +137,9 @@ export function AiMarketDesk({
         <span>
           {deepGate.allowed
             ? 'Pro / Admin Unlimited Access Active'
-            : `Free Quick Scans remaining today: ${quickGate.remainingQuickScans ?? 0}/3`}
+            : profile
+              ? `Free Quick Scans remaining today: ${quickGate.remainingQuickScans ?? 0}/${FREE_DAILY_QUICK_SCANS}`
+              : `Guest Quick Scans remaining today: ${quickGate.remainingQuickScans ?? 0}/${GUEST_DAILY_QUICK_SCANS}`}
         </span>
         {deskState.report && (
           <span className="tabular-nums text-[#1A1A1A]">
@@ -142,6 +148,36 @@ export function AiMarketDesk({
           </span>
         )}
       </div>
+
+      {!quickGate.allowed && !profile && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-2 border-[#111111] bg-[#FDE047] px-3.5 py-2.5 shadow-[3px_3px_0px_#111111]">
+          <span className="text-xs font-extrabold text-[#111111]">
+            Sign in free to unlock more scans or upgrade to Pro
+          </span>
+          <div className="flex items-center gap-2">
+            {onOpenAuth && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenAuth(
+                    'Sign in free to unlock more scans or upgrade to Pro',
+                  )
+                }
+                className="neu-btn bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-bold uppercase text-[#111111]"
+              >
+                Sign In Free
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenProModal}
+              className="neu-btn bg-[#0095FF] px-2.5 py-1 text-[11px] font-bold uppercase text-white"
+            >
+              Upgrade to Pro
+            </button>
+          </div>
+        </div>
+      )}
 
       {deskState.running && (
         <div className="mt-4 flex items-center gap-2.5 border-2 border-[#1A1A1A] bg-[#DBEAFE] px-3.5 py-2.5 text-xs font-bold text-[#1A1A1A]">

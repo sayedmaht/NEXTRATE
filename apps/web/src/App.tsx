@@ -245,6 +245,7 @@ export function App() {
   const [holdings, setHoldings] = useState<PortfolioHolding[]>([]);
   const [savingReport, setSavingReport] = useState(false);
   const [savedReportSuccess, setSavedReportSuccess] = useState(false);
+  const [, setGuestQuotaVersion] = useState(0);
 
   // Delayed delete timers for 5-second Undo
   const pendingDeleteTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(
@@ -435,7 +436,15 @@ export function App() {
     if (deskMode === 'quick') {
       const gate = canUseFeature(profile, 'quick_scan');
       if (!gate.allowed) {
-        openProUpgradeOrAdminInfo();
+        if (gate.requiresAuth && !userId) {
+          setAuthReason(
+            gate.reason ??
+              'Sign in free to unlock more scans or upgrade to Pro',
+          );
+          setAuthModalOpen(true);
+        } else {
+          openProUpgradeOrAdminInfo();
+        }
         return;
       }
     } else {
@@ -513,20 +522,25 @@ export function App() {
       if (deskMode === 'quick') {
         if (!profile) {
           incrementGuestQuickScansToday();
+          setGuestQuotaVersion((v) => v + 1);
         } else if (userId) {
           void fetchUserProfile(userId, accessToken).then(setProfile);
         }
       }
     } catch (err) {
       if ((err as Error).name === 'AbortError') return;
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : 'Unable to complete AI Market Desk scan.';
+      if (!profile && errMsg.includes('Sign in free')) {
+        setGuestQuotaVersion((v) => v + 1);
+      }
       setDeskState((prev) => ({
         ...prev,
         running: false,
         activeAgent: null,
-        error:
-          err instanceof Error
-            ? err.message
-            : 'Unable to complete AI Market Desk scan.',
+        error: errMsg,
       }));
     }
   };
@@ -899,6 +913,13 @@ export function App() {
                   <Crown className="h-3 w-3" />
                   PRO
                 </span>
+              ) : userId ? (
+                <span className="inline-flex items-center gap-1.5 border-2 border-[#111111] bg-[#FFFFFF] px-2.5 py-1 text-[10px] font-bold uppercase text-[#111111] shadow-[2px_2px_0_#111111]">
+                  <span className="inline-block h-2 w-2 rounded-full border border-[#111111] bg-[#10B981]" />
+                  <span className="max-w-[110px] truncate">
+                    {userEmail ? userEmail.split('@')[0] : 'Member'}
+                  </span>
+                </span>
               ) : (
                 flags.razorpay_billing && (
                   <button
@@ -928,7 +949,7 @@ export function App() {
                     setAuthReason(undefined);
                     setAuthModalOpen(true);
                   }}
-                  className="neu-btn bg-[#FFFFFF] px-3 py-1 text-[11px] font-bold uppercase text-[#111111] lg:hidden"
+                  className="neu-btn bg-[#0095FF] px-3 py-1 text-[11px] font-bold uppercase text-white"
                 >
                   Sign In
                 </button>
@@ -1020,6 +1041,10 @@ export function App() {
                   onDeskModeChange={setDeskMode}
                   onRunDesk={() => void handleRunDesk()}
                   onOpenProModal={openProUpgradeOrAdminInfo}
+                  onOpenAuth={(reason) => {
+                    setAuthReason(reason);
+                    setAuthModalOpen(true);
+                  }}
                   onOpenCopilot={() => setCopilotOpen(true)}
                   onSaveReport={(r) => void handleSaveReport(r)}
                   savingReport={savingReport}

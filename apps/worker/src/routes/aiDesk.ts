@@ -1,8 +1,13 @@
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
-import { DeskRequestSchema, type SSEEvent } from '@nextrate/shared';
+import {
+  DeskRequestSchema,
+  GUEST_DAILY_QUICK_SCANS,
+  type SSEEvent,
+} from '@nextrate/shared';
 import type { Env, HonoVariables } from '../types.js';
 import {
+  consumeGuestIpQuota,
   consumeQuickScanQuota,
   isProOrAdmin,
   optionalAuth,
@@ -71,6 +76,21 @@ aiDeskRoutes.post('/desk', optionalAuth, async (c) => {
           error:
             'Daily free Quick Scan limit (3/day) reached. Upgrade to Pro for unlimited scans.',
           code: 'DAILY_LIMIT_REACHED',
+        },
+        429,
+      );
+    }
+  } else {
+    const guestQuota = await consumeGuestIpQuota(
+      c.req.raw,
+      'quick_scan',
+      GUEST_DAILY_QUICK_SCANS,
+    );
+    if (!guestQuota.allowed) {
+      return c.json(
+        {
+          error: 'Sign in free to unlock more scans or upgrade to Pro',
+          code: 'GUEST_LIMIT_REACHED',
         },
         429,
       );

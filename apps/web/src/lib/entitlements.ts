@@ -1,6 +1,7 @@
 import {
   FREE_DAILY_QUICK_SCANS,
   FREE_DAILY_STRATEGY_EXPLAINS,
+  GUEST_DAILY_QUICK_SCANS,
   type FeatureGateResult,
   type FeatureKey,
   type UserProfile,
@@ -79,21 +80,28 @@ export function canUseFeature(
 
   switch (feature) {
     case 'quick_scan': {
+      const limit = profile ? FREE_DAILY_QUICK_SCANS : GUEST_DAILY_QUICK_SCANS;
       const used = profile
         ? profile.last_scan_date === todayUtc()
           ? profile.daily_ai_scans
           : 0
         : getGuestQuickScansUsedToday();
-      const remaining = Math.max(0, FREE_DAILY_QUICK_SCANS - used);
+      const remaining = Math.max(0, limit - used);
       return remaining > 0
         ? { allowed: true, remainingQuickScans: remaining }
         : {
             allowed: false,
             remainingQuickScans: 0,
+            requiresAuth: !profile,
             requiresPro: true,
-            reason: `You've used all ${FREE_DAILY_QUICK_SCANS} free Quick AI Scans today. Upgrade to Pro for unlimited scans.`,
+            reason: !profile
+              ? 'Sign in free to unlock more scans or upgrade to Pro'
+              : `You've used all ${FREE_DAILY_QUICK_SCANS} free Quick AI Scans today. Upgrade to Pro for unlimited scans.`,
           };
     }
+
+    case 'trader_playbook':
+      return { allowed: true };
 
     case 'deep_desk':
     case 'mtf_matrix':
@@ -102,7 +110,6 @@ export function canUseFeature(
     case 'risk_backtester':
     case 'portfolio_tracker':
     case 'cloud_alerts':
-    case 'trader_playbook':
       return {
         allowed: false,
         requiresAuth: !profile,
@@ -127,8 +134,11 @@ export function canUseFeature(
         : {
             allowed: false,
             remainingQuickScans: 0,
+            requiresAuth: !profile,
             requiresPro: true,
-            reason: `You've used your ${FREE_DAILY_STRATEGY_EXPLAINS} free Simple-English Strategy Explainer today. Upgrade to Pro for unlimited explainers.`,
+            reason: !profile
+              ? 'Sign in free to unlock more scans or upgrade to Pro'
+              : `You've used your ${FREE_DAILY_STRATEGY_EXPLAINS} free Simple-English Strategy Explainer today. Upgrade to Pro for unlimited explainers.`,
           };
     }
 

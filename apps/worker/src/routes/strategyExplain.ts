@@ -1,7 +1,11 @@
 import { Hono } from 'hono';
-import { StrategyExplainRequestSchema } from '@nextrate/shared';
+import {
+  FREE_DAILY_STRATEGY_EXPLAINS,
+  StrategyExplainRequestSchema,
+} from '@nextrate/shared';
 import type { Env, HonoVariables } from '../types.js';
 import {
+  consumeGuestIpQuota,
   consumeStrategyExplainQuota,
   isProOrAdmin,
   optionalAuth,
@@ -32,6 +36,21 @@ strategyExplainRoutes.post('/strategy-explain', optionalAuth, async (c) => {
           error:
             'Daily free Playbook explainer (1/day) reached. Upgrade to Pro for unlimited explanations.',
           code: 'DAILY_LIMIT_REACHED',
+        },
+        429,
+      );
+    }
+  } else if (!profile) {
+    const guestQuota = await consumeGuestIpQuota(
+      c.req.raw,
+      'strategy_explain',
+      FREE_DAILY_STRATEGY_EXPLAINS,
+    );
+    if (!guestQuota.allowed) {
+      return c.json(
+        {
+          error: 'Sign in free to unlock more scans or upgrade to Pro',
+          code: 'GUEST_LIMIT_REACHED',
         },
         429,
       );

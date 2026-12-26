@@ -30,6 +30,7 @@ interface ProTradersPlaybookProps {
   profile: UserProfile | null;
   accessToken: string | null;
   onUnlockPro: () => void;
+  onOpenAuth?: (reason?: string) => void;
 }
 
 export function ProTradersPlaybook({
@@ -40,9 +41,14 @@ export function ProTradersPlaybook({
   profile,
   accessToken,
   onUnlockPro,
+  onOpenAuth,
 }: ProTradersPlaybookProps) {
   const playbookGate = canUseFeature(profile, 'trader_playbook');
-  const explainGate = canUseFeature(profile, 'strategy_explain');
+  const [explainBump, setExplainBump] = useState(0);
+  const explainGate = useMemo(
+    () => canUseFeature(profile, 'strategy_explain'),
+    [profile, explainBump],
+  );
 
   const evaluations = useMemo(
     () => evaluateTraderPlaybook(candles),
@@ -56,7 +62,11 @@ export function ProTradersPlaybook({
 
   const handleExplain = async (item: TraderStrategyEvaluation) => {
     if (!explainGate.allowed) {
-      onUnlockPro();
+      if (explainGate.requiresAuth && onOpenAuth) {
+        onOpenAuth('Sign in free to unlock more scans or upgrade to Pro');
+      } else {
+        onUnlockPro();
+      }
       return;
     }
 
@@ -78,11 +88,15 @@ export function ProTradersPlaybook({
       setExplanations((prev) => ({ ...prev, [item.id]: res }));
       if (!profile) {
         incrementGuestStrategyExplainsToday();
+        setExplainBump((v) => v + 1);
       }
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : 'Unable to explain strategy',
-      );
+      const msg = err instanceof Error ? err.message : 'Unable to explain strategy';
+      if (msg.includes('Sign in free') && !profile) {
+        incrementGuestStrategyExplainsToday();
+        setExplainBump((v) => v + 1);
+      }
+      toast.error(msg);
     } finally {
       setExplainingId(null);
     }
@@ -109,6 +123,36 @@ export function ProTradersPlaybook({
           {matchingCount}/8 MATCHING NOW
         </span>
       </div>
+
+      {!explainGate.allowed && !profile && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-2 border-[#111111] bg-[#FDE047] px-3.5 py-2.5 shadow-[3px_3px_0px_#111111]">
+          <span className="text-xs font-extrabold text-[#111111]">
+            Sign in free to unlock more scans or upgrade to Pro
+          </span>
+          <div className="flex items-center gap-2">
+            {onOpenAuth && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenAuth(
+                    'Sign in free to unlock more scans or upgrade to Pro',
+                  )
+                }
+                className="neu-btn bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-bold uppercase text-[#111111]"
+              >
+                Sign In Free
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onUnlockPro}
+              className="neu-btn bg-[#0095FF] px-2.5 py-1 text-[11px] font-bold uppercase text-white"
+            >
+              Upgrade to Pro
+            </button>
+          </div>
+        </div>
+      )}
 
       <div
         className={`mt-4 grid gap-3.5 md:grid-cols-2 ${

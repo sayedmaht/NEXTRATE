@@ -201,6 +201,7 @@ export const SavedReportRowSchema = z.object({
 });
 export type SavedReportRow = z.infer<typeof SavedReportRowSchema>;
 
+export const GUEST_DAILY_QUICK_SCANS = 2;
 export const FREE_DAILY_QUICK_SCANS = 3;
 export const FREE_DAILY_STRATEGY_EXPLAINS = 1;
 export const PRO_PLANS = {
