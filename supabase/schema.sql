@@ -68,7 +68,7 @@ create table if not exists public.subscriptions (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles(id) on delete cascade,
   razorpay_order_id text not null unique,
-  razorpay_payment_id text,
+  razorpay_payment_id text unique,
   status text not null,
   amount_paise int not null check (amount_paise > 0),
   currency text not null default 'INR',
@@ -135,6 +135,10 @@ create index if not exists idx_subscriptions_user_status
 create unique index if not exists idx_subscriptions_razorpay_order_id
   on public.subscriptions (razorpay_order_id);
 
+create unique index if not exists idx_subscriptions_razorpay_payment_id
+  on public.subscriptions (razorpay_payment_id)
+  where razorpay_payment_id is not null;
+
 create index if not exists idx_profiles_plan_admin
   on public.profiles (plan, is_admin);
 
@@ -161,7 +165,7 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();
 
--- Prevent authenticated users from escalating their own plan, pro_expires_at, or is_admin
+-- Prevent authenticated users from escalating privileges or resetting scan quotas
 create or replace function public.prevent_profile_privilege_escalation()
 returns trigger
 language plpgsql
@@ -169,11 +173,15 @@ security definer
 set search_path = public
 as $$
 begin
-  if current_setting('request.jwt.claim.role', true) <> 'service_role' then
+  if current_setting('request.jwt.claim.role', true) is distinct from 'service_role' then
     if new.plan is distinct from old.plan
        or new.is_admin is distinct from old.is_admin
-       or new.pro_expires_at is distinct from old.pro_expires_at then
-      raise exception 'Insufficient privileges to modify billing or admin fields';
+       or new.pro_expires_at is distinct from old.pro_expires_at
+       or new.daily_ai_scans is distinct from old.daily_ai_scans
+       or new.last_scan_date is distinct from old.last_scan_date
+       or new.daily_strategy_explains is distinct from old.daily_strategy_explains
+       or new.last_explain_date is distinct from old.last_explain_date then
+      raise exception 'Insufficient privileges to modify billing, admin, or quota fields';
     end if;
   end if;
   return new;
@@ -184,6 +192,77 @@ drop trigger if exists trg_prevent_profile_escalation on public.profiles;
 create trigger trg_prevent_profile_escalation
   before update on public.profiles
   for each row execute procedure public.prevent_profile_privilege_escalation();
+
+-- Atomic Daily AI Scan Counter (Eliminates concurrent race conditions)
+create or replace function public.consume_ai_scan(p_user_id uuid, p_limit int)
+returns table (allowed boolean, remaining int)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_used int;
+begin
+  update public.profiles
+  set
+    daily_ai_scans = case
+      when last_scan_date is distinct from current_date then 1
+      else daily_ai_scans + 1
+    end,
+    last_scan_date = current_date
+  where id = p_user_id
+    and (
+      last_scan_date is distinct from current_date
+      or daily_ai_scans < p_limit
+    )
+  returning daily_ai_scans into v_used;
+
+  if not found then
+    return query select false, 0;
+    return;
+  end if;
+
+  return query select true, greatest(0, p_limit - v_used);
+end;
+$$;
+
+create or replace function public.consume_strategy_explain(p_user_id uuid, p_limit int)
+returns table (allowed boolean, remaining int)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_used int;
+begin
+  update public.profiles
+  set
+    daily_strategy_explains = case
+      when last_explain_date is distinct from current_date then 1
+      else daily_strategy_explains + 1
+    end,
+    last_explain_date = current_date
+  where id = p_user_id
+    and (
+      last_explain_date is distinct from current_date
+      or daily_strategy_explains < p_limit
+    )
+  returning daily_strategy_explains into v_used;
+
+  if not found then
+    return query select false, 0;
+    return;
+  end if;
+
+  return query select true, greatest(0, p_limit - v_used);
+end;
+$$;
+
+revoke all on function public.consume_ai_scan(uuid, int) from public, anon, authenticated;
+grant execute on function public.consume_ai_scan(uuid, int) to service_role;
+
+revoke all on function public.consume_strategy_explain(uuid, int) from public, anon, authenticated;
+grant execute on function public.consume_strategy_explain(uuid, int) to service_role;
 
 -- Enable Row-Level Security on ALL 7 tables
 alter table public.profiles enable row level security;

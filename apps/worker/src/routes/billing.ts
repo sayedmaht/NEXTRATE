@@ -9,6 +9,7 @@ import { elevateProfileToPro, requireAuth } from '../middleware/auth.js';
 import { getRuntimeFlags } from '../services/featureFlags.js';
 import {
   createRazorpayOrder,
+  fetchRazorpayPayment,
   verifyRazorpayPaymentSignature,
   verifyRazorpayWebhookSignature,
 } from '../services/razorpay.js';
@@ -22,13 +23,20 @@ function isRazorpayConfigured(env: Env): boolean {
   return Boolean(env.RAZORPAY_KEY_ID?.trim() && env.RAZORPAY_KEY_SECRET?.trim());
 }
 
+interface SubscriptionLookupRow {
+  user_id: string;
+  status: string;
+  razorpay_order_id: string;
+  razorpay_payment_id: string | null;
+}
+
 async function fetchSubscriptionByOrderId(
   env: Env,
   orderId: string,
-): Promise<{ status: string; razorpay_payment_id: string | null } | null> {
+): Promise<SubscriptionLookupRow | null> {
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return null;
   const res = await fetch(
-    `${env.SUPABASE_URL}/rest/v1/subscriptions?razorpay_order_id=eq.${encodeURIComponent(orderId)}&select=status,razorpay_payment_id`,
+    `${env.SUPABASE_URL}/rest/v1/subscriptions?razorpay_order_id=eq.${encodeURIComponent(orderId)}&select=user_id,status,razorpay_order_id,razorpay_payment_id`,
     {
       headers: {
         apikey: env.SUPABASE_SERVICE_ROLE_KEY,
@@ -37,10 +45,26 @@ async function fetchSubscriptionByOrderId(
     },
   );
   if (!res.ok) return null;
-  const rows = (await res.json()) as Array<{
-    status: string;
-    razorpay_payment_id: string | null;
-  }>;
+  const rows = (await res.json()) as SubscriptionLookupRow[];
+  return rows[0] ?? null;
+}
+
+async function fetchSubscriptionByPaymentId(
+  env: Env,
+  paymentId: string,
+): Promise<SubscriptionLookupRow | null> {
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return null;
+  const res = await fetch(
+    `${env.SUPABASE_URL}/rest/v1/subscriptions?razorpay_payment_id=eq.${encodeURIComponent(paymentId)}&select=user_id,status,razorpay_order_id,razorpay_payment_id`,
+    {
+      headers: {
+        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+      },
+    },
+  );
+  if (!res.ok) return null;
+  const rows = (await res.json()) as SubscriptionLookupRow[];
   return rows[0] ?? null;
 }
 
@@ -196,19 +220,69 @@ billingRoutes.post('/verify', requireAuth, async (c) => {
     );
   }
 
-  const existing = await fetchSubscriptionByOrderId(c.env, razorpay_order_id);
-  const plan = PRO_PLANS[planId];
-  const expiresAt = new Date(
-    Date.now() + plan.durationDays * 86400 * 1000,
-  ).toISOString();
+  const [existingOrder, existingPayment] = await Promise.all([
+    fetchSubscriptionByOrderId(c.env, razorpay_order_id),
+    fetchSubscriptionByPaymentId(c.env, razorpay_payment_id),
+  ]);
 
-  if (existing?.status === 'captured') {
+  // Zero IDOR: reject if order or payment belongs to another user
+  if (
+    (existingOrder && existingOrder.user_id !== user.id) ||
+    (existingPayment && existingPayment.user_id !== user.id)
+  ) {
+    return c.json(
+      { error: 'Order ownership mismatch', code: 'FORBIDDEN' },
+      403,
+    );
+  }
+
+  const plan = PRO_PLANS[planId];
+  const existingExpiry = c.get('profile')?.pro_expires_at;
+
+  // Anti-replay: never re-extend pro_expires_at if this order or payment was already captured
+  if (
+    existingOrder?.status === 'captured' ||
+    existingPayment?.status === 'captured'
+  ) {
     return c.json({
       verified: true,
       plan: 'pro',
-      pro_expires_at: expiresAt,
+      pro_expires_at:
+        existingExpiry ??
+        new Date(Date.now() + plan.durationDays * 86400 * 1000).toISOString(),
     });
   }
+
+  // Server-to-server verification directly against Razorpay Payments API
+  const rzpPayment = await fetchRazorpayPayment({
+    keyId: c.env.RAZORPAY_KEY_ID!,
+    keySecret: c.env.RAZORPAY_KEY_SECRET!,
+    paymentId: razorpay_payment_id,
+  });
+
+  if (
+    !rzpPayment ||
+    rzpPayment.order_id !== razorpay_order_id ||
+    (rzpPayment.status !== 'captured' && rzpPayment.status !== 'authorized') ||
+    rzpPayment.amount !== plan.amountPaise ||
+    rzpPayment.currency !== plan.currency
+  ) {
+    return c.json(
+      {
+        error: 'Payment status or amount verification failed with Razorpay',
+        code: 'PAYMENT_VERIFICATION_FAILED',
+      },
+      400,
+    );
+  }
+
+  const baseMs =
+    existingExpiry && new Date(existingExpiry).getTime() > Date.now()
+      ? new Date(existingExpiry).getTime()
+      : Date.now();
+  const expiresAt = new Date(
+    baseMs + plan.durationDays * 86400 * 1000,
+  ).toISOString();
 
   await elevateProfileToPro(c.env, user.id, expiresAt);
   await recordSubscriptionRow(c.env, {
@@ -216,8 +290,8 @@ billingRoutes.post('/verify', requireAuth, async (c) => {
     razorpay_order_id,
     razorpay_payment_id,
     status: 'captured',
-    amount_paise: plan.amountPaise,
-    currency: plan.currency,
+    amount_paise: rzpPayment.amount,
+    currency: rzpPayment.currency,
   });
 
   return c.json({
@@ -299,14 +373,25 @@ billingRoutes.post('/webhook', async (c) => {
     const plan = PRO_PLANS[planKey];
 
     if (userId && payment?.order_id && payment?.id) {
-      // Idempotency guard: skip duplicate deliveries already marked captured
-      const existing = await fetchSubscriptionByOrderId(
-        c.env,
-        payment.order_id,
-      );
       if (
-        existing?.status === 'captured' &&
-        existing.razorpay_payment_id === payment.id
+        (typeof payment.amount === 'number' &&
+          payment.amount !== plan.amountPaise) ||
+        (payment.currency && payment.currency !== plan.currency)
+      ) {
+        return c.json(
+          { error: 'Webhook amount/currency mismatch rejected' },
+          400,
+        );
+      }
+
+      // Idempotency & anti-replay guard on BOTH order_id and payment_id
+      const [existingOrder, existingPayment] = await Promise.all([
+        fetchSubscriptionByOrderId(c.env, payment.order_id),
+        fetchSubscriptionByPaymentId(c.env, payment.id),
+      ]);
+      if (
+        existingOrder?.status === 'captured' ||
+        existingPayment?.status === 'captured'
       ) {
         return c.json({ received: true, duplicate: true }, 200);
       }
@@ -321,8 +406,8 @@ billingRoutes.post('/webhook', async (c) => {
         razorpay_order_id: payment.order_id,
         razorpay_payment_id: payment.id,
         status: 'captured',
-        amount_paise: payment.amount ?? plan.amountPaise,
-        currency: payment.currency ?? plan.currency,
+        amount_paise: plan.amountPaise,
+        currency: plan.currency,
       });
     }
   }

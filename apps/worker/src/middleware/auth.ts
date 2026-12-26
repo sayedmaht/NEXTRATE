@@ -157,6 +157,33 @@ export async function consumeQuickScanQuota(
     return { allowed: true, remaining: 9999 };
   }
 
+  if (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+    const rpcRes = await fetch(
+      `${env.SUPABASE_URL}/rest/v1/rpc/consume_ai_scan`,
+      {
+        method: 'POST',
+        headers: supabaseHeaders(env.SUPABASE_SERVICE_ROLE_KEY),
+        body: JSON.stringify({
+          p_user_id: profile.id,
+          p_limit: FREE_DAILY_QUICK_SCANS,
+        }),
+      },
+    ).catch(() => null);
+
+    if (rpcRes && rpcRes.ok) {
+      const rows = (await rpcRes.json()) as Array<{
+        allowed?: boolean;
+        remaining?: number;
+      }>;
+      if (Array.isArray(rows) && rows[0] && typeof rows[0].allowed === 'boolean') {
+        return {
+          allowed: rows[0].allowed,
+          remaining: rows[0].remaining ?? 0,
+        };
+      }
+    }
+  }
+
   const today = new Date().toISOString().slice(0, 10);
   const currentScans =
     profile.last_scan_date === today ? profile.daily_ai_scans : 0;
@@ -192,6 +219,33 @@ export async function consumeStrategyExplainQuota(
 ): Promise<{ allowed: boolean; remaining: number }> {
   if (isProOrAdmin(profile)) {
     return { allowed: true, remaining: 9999 };
+  }
+
+  if (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+    const rpcRes = await fetch(
+      `${env.SUPABASE_URL}/rest/v1/rpc/consume_strategy_explain`,
+      {
+        method: 'POST',
+        headers: supabaseHeaders(env.SUPABASE_SERVICE_ROLE_KEY),
+        body: JSON.stringify({
+          p_user_id: profile.id,
+          p_limit: FREE_DAILY_STRATEGY_EXPLAINS,
+        }),
+      },
+    ).catch(() => null);
+
+    if (rpcRes && rpcRes.ok) {
+      const rows = (await rpcRes.json()) as Array<{
+        allowed?: boolean;
+        remaining?: number;
+      }>;
+      if (Array.isArray(rows) && rows[0] && typeof rows[0].allowed === 'boolean') {
+        return {
+          allowed: rows[0].allowed,
+          remaining: rows[0].remaining ?? 0,
+        };
+      }
+    }
   }
 
   const today = new Date().toISOString().slice(0, 10);

@@ -21,7 +21,10 @@ adminRoutes.get('/config/flags', async (c) => {
 
 adminRoutes.get('/admin/stats', requireAuth, async (c) => {
   if (!c.get('isAdmin') && !c.get('profile')?.is_admin) {
-    return c.json({ error: 'Admin privileges required' }, 403);
+    return c.json(
+      { error: 'Admin privileges required', code: 'FORBIDDEN' },
+      403,
+    );
   }
 
   const flags = await getRuntimeFlags(c.env);

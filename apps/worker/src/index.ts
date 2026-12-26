@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import type { Env, HonoVariables } from './types.js';
 import { requireAuth } from './middleware/auth.js';
+import { rateLimit } from './middleware/rateLimit.js';
 import { adminRoutes } from './routes/admin.js';
 import { aiChatRoutes } from './routes/aiChat.js';
 import { aiDeskRoutes } from './routes/aiDesk.js';
@@ -19,13 +20,49 @@ const app = new Hono<{
 
 const BOOT_TIME = Date.now();
 
+const CSP_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://checkout.razorpay.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  "connect-src 'self' https://data-api.binance.vision wss://data-stream.binance.vision:443 wss://data-stream.binance.vision wss://ws-feed.exchange.coinbase.com https://cdn.jsdelivr.net https://latest.currency-api.pages.dev https://*.supabase.co wss://*.supabase.co https://api.razorpay.com https://lumberjack.razorpay.com https://*.ingest.sentry.io",
+  "frame-src https://api.razorpay.com https://checkout.razorpay.com",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ');
+
 // Security headers across all responses
 app.use('*', async (c, next) => {
   await next();
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('X-Frame-Options', 'DENY');
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 });
+
+// Edge rate limiting on sensitive API routes
+app.use(
+  '/api/ai/*',
+  rateLimit({ bucket: 'ai', maxRequests: 10, windowSeconds: 60 }),
+);
+app.use(
+  '/api/billing/create-order',
+  rateLimit({ bucket: 'billing_order', maxRequests: 5, windowSeconds: 60 }),
+);
+app.use(
+  '/api/billing/verify',
+  rateLimit({ bucket: 'billing_verify', maxRequests: 5, windowSeconds: 60 }),
+);
+app.use(
+  '/api/billing/webhook',
+  rateLimit({ bucket: 'billing_webhook', maxRequests: 30, windowSeconds: 60 }),
+);
+app.use(
+  '/api/telemetry/error',
+  rateLimit({ bucket: 'telemetry', maxRequests: 15, windowSeconds: 60 }),
+);
 
 // Configurable CORS origins
 app.use('/api/*', async (c, next) => {
@@ -235,6 +272,14 @@ app.notFound(async (c) => {
   if (!c.req.path.startsWith('/api/') && c.env.ASSETS) {
     const assetRes = await c.env.ASSETS.fetch(c.req.raw);
     const headers = new Headers(assetRes.headers);
+    headers.set('X-Content-Type-Options', 'nosniff');
+    headers.set('X-Frame-Options', 'DENY');
+    headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+    headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    const contentType = headers.get('Content-Type') ?? '';
+    if (contentType.includes('text/html') || c.req.path === '/') {
+      headers.set('Content-Security-Policy', CSP_POLICY);
+    }
     if (c.req.path.startsWith('/assets/')) {
       headers.set('Cache-Control', 'public, max-age=31536000, immutable');
     } else if (

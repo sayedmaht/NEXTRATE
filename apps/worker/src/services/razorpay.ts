@@ -98,3 +98,34 @@ export async function createRazorpayOrder(params: {
 
   return (await res.json()) as RazorpayOrderCreateResult;
 }
+
+export interface RazorpayPaymentEntity {
+  id: string;
+  order_id: string | null;
+  status: string;
+  amount: number;
+  currency: string;
+  captured?: boolean;
+}
+
+export async function fetchRazorpayPayment(params: {
+  keyId: string;
+  keySecret: string;
+  paymentId: string;
+}): Promise<RazorpayPaymentEntity | null> {
+  const basicAuth = btoa(`${params.keyId}:${params.keySecret}`);
+  const res = await fetch(
+    `https://api.razorpay.com/v1/payments/${encodeURIComponent(params.paymentId)}`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: `Basic ${basicAuth}`,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(5000),
+    },
+  ).catch(() => null);
+
+  if (!res || !res.ok) return null;
+  return (await res.json()) as RazorpayPaymentEntity;
+}

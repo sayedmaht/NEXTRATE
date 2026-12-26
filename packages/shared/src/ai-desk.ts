@@ -124,10 +124,36 @@ export const SSEEventSchema = z.discriminatedUnion('event', [
 ]);
 export type SSEEvent = z.infer<typeof SSEEventSchema>;
 
-export const ChatMessageSchema = z.object({
-  role: z.enum(['user', 'assistant']),
-  content: z.string().min(1).max(4000),
-});
+export function sanitizeUserChatText(raw: string): string {
+  return raw
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .replace(/<\|[^|]*\|>/g, '')
+    .replace(/\[\/?(INST|SYS)\]/gi, '')
+    .trim();
+}
+
+export const ChatMessageSchema = z
+  .object({
+    role: z.enum(['user', 'assistant']),
+    content: z.string().min(1).max(2000),
+  })
+  .superRefine((msg, ctx) => {
+    const cleaned = sanitizeUserChatText(msg.content);
+    if (cleaned.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Message cannot be empty or control characters only',
+        path: ['content'],
+      });
+    }
+    if (msg.role === 'user' && cleaned.length > 400) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Message must be 400 characters or fewer',
+        path: ['content'],
+      });
+    }
+  });
 export type ChatMessage = z.infer<typeof ChatMessageSchema>;
 
 export const ChatRequestSchema = z.object({

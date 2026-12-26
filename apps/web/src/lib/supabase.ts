@@ -5,6 +5,7 @@ import {
   SavedReportRowSchema,
   UserProfileSchema,
   WatchlistItemSchema,
+  isSafePublicHttpsUrl,
   type AlertDeliveryChannel,
   type DeskReport,
   type PortfolioHolding,
@@ -209,6 +210,12 @@ export async function createPriceAlert(params: {
 }): Promise<PriceAlert | null> {
   const sb = getSupabaseClient();
   if (!sb) return null;
+  if (
+    params.deliveryChannel === 'webhook' &&
+    (!params.webhookUrl || !isSafePublicHttpsUrl(params.webhookUrl))
+  ) {
+    return null;
+  }
   const { data, error } = await sb
     .from('price_alerts')
     .insert({

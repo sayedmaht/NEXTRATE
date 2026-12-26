@@ -83,9 +83,11 @@ export const FeatureGateResultSchema = z.object({
 });
 export type FeatureGateResult = z.infer<typeof FeatureGateResultSchema>;
 
-export const CreateOrderRequestSchema = z.object({
-  planId: z.enum(['pro_monthly', 'pro_annual']).default('pro_monthly'),
-});
+export const CreateOrderRequestSchema = z
+  .object({
+    planId: z.enum(['pro_monthly', 'pro_annual']).default('pro_monthly'),
+  })
+  .strict();
 export type CreateOrderRequest = z.infer<typeof CreateOrderRequestSchema>;
 
 export const CreateOrderResponseSchema = z.object({
@@ -97,12 +99,14 @@ export const CreateOrderResponseSchema = z.object({
 });
 export type CreateOrderResponse = z.infer<typeof CreateOrderResponseSchema>;
 
-export const VerifyPaymentRequestSchema = z.object({
-  razorpay_order_id: z.string().min(1),
-  razorpay_payment_id: z.string().min(1),
-  razorpay_signature: z.string().min(1),
-  planId: z.enum(['pro_monthly', 'pro_annual']).default('pro_monthly'),
-});
+export const VerifyPaymentRequestSchema = z
+  .object({
+    razorpay_order_id: z.string().min(1).max(120),
+    razorpay_payment_id: z.string().min(1).max(120),
+    razorpay_signature: z.string().min(1).max(256),
+    planId: z.enum(['pro_monthly', 'pro_annual']).default('pro_monthly'),
+  })
+  .strict();
 export type VerifyPaymentRequest = z.infer<typeof VerifyPaymentRequestSchema>;
 
 export const VerifyPaymentResponseSchema = z.object({
@@ -202,6 +206,59 @@ export const SavedReportRowSchema = z.object({
 export type SavedReportRow = z.infer<typeof SavedReportRowSchema>;
 
 export const GUEST_DAILY_QUICK_SCANS = 2;
+export function isSafePublicHttpsUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (!host) return false;
+
+    if (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host === '::1' ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('fe80')
+    ) {
+      return false;
+    }
+
+    // Block decimal/hex/octal single-token IP obfuscations
+    if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) {
+      return false;
+    }
+
+    const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (ipv4) {
+      const a = Number(ipv4[1]);
+      const b = Number(ipv4[2]);
+      if (a > 255 || b > 255 || Number(ipv4[3]) > 255 || Number(ipv4[4]) > 255) {
+        return false;
+      }
+      if (
+        a === 0 ||
+        a === 10 ||
+        a === 127 ||
+        (a === 169 && b === 254) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168) ||
+        (a === 100 && b >= 64 && b <= 127)
+      ) {
+        return false;
+      }
+    }
+
+    return host.includes('.');
+  } catch {
+    return false;
+  }
+}
+
 export const FREE_DAILY_QUICK_SCANS = 3;
 export const FREE_DAILY_STRATEGY_EXPLAINS = 1;
 export const PRO_PLANS = {

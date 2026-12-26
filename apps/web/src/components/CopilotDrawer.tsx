@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { z } from 'zod';
-import type {
-  ChatMessage,
-  QuantTelemetry,
-  Timeframe,
+import {
+  sanitizeUserChatText,
+  type ChatMessage,
+  type QuantTelemetry,
+  type Timeframe,
 } from '@nextrate/shared';
 import { Loader2, Send, Sparkles, X } from 'lucide-react';
 import { sendCopilotChat } from '../lib/apiClient';
@@ -23,9 +24,9 @@ interface CopilotDrawerProps {
 
 const PromptSchema = z
   .string()
-  .trim()
-  .min(2, 'Enter at least 2 characters to ask Copilot')
-  .max(4000, 'Prompt exceeds 4,000 characters');
+  .transform((val) => sanitizeUserChatText(val))
+  .refine((val) => val.length >= 2, 'Enter at least 2 characters to ask Copilot')
+  .refine((val) => val.length <= 400, 'Prompt must be 400 characters or fewer');
 
 const SUGGESTIONS = [
   'Explain what the current RSI and Bollinger squeeze mean.',

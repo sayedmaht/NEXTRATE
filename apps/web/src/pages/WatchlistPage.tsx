@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { z } from 'zod';
 import {
   DEFAULT_CRYPTO_PAIRS,
+  isSafePublicHttpsUrl,
   type AlertDeliveryChannel,
   type DynamicTickerItem,
   type PriceAlert,
@@ -147,9 +148,11 @@ export function WatchlistPage({
     }
     if (
       deliveryChannel === 'webhook' &&
-      !webhookUrl.trim().startsWith('https://')
+      !isSafePublicHttpsUrl(webhookUrl)
     ) {
-      setAlertError('Enter a valid https:// Discord or custom Webhook URL');
+      setAlertError(
+        'Enter a valid public https:// Webhook URL (local/private IPs are blocked)',
+      );
       return;
     }
 

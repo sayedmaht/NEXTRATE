@@ -1,3 +1,4 @@
+import { isSafePublicHttpsUrl } from '@nextrate/shared';
 import type { Env } from '../types.js';
 
 interface AlertRow {
@@ -123,11 +124,11 @@ export async function runCloudAlertCron(env: Env): Promise<{
       ).catch(() => null);
     }
 
-    // Dispatch Webhook if configured
+    // Dispatch Webhook if configured (strict SSRF guard)
     if (
       alert.delivery_channel === 'webhook' &&
       alert.webhook_url &&
-      alert.webhook_url.startsWith('https://')
+      isSafePublicHttpsUrl(alert.webhook_url)
     ) {
       await fetch(alert.webhook_url, {
         method: 'POST',
