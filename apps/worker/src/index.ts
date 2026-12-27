@@ -40,6 +40,9 @@ app.use('*', async (c, next) => {
   c.header('X-Frame-Options', 'DENY');
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
   c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (c.req.path.startsWith('/api/')) {
+    c.header('X-Robots-Tag', 'noindex, nofollow');
+  }
 });
 
 // Edge rate limiting on sensitive API routes
@@ -280,7 +283,13 @@ app.notFound(async (c) => {
     if (contentType.includes('text/html') || c.req.path === '/') {
       headers.set('Content-Security-Policy', CSP_POLICY);
     }
-    if (c.req.path.startsWith('/assets/')) {
+    if (c.req.path === '/robots.txt') {
+      headers.set('Content-Type', 'text/plain; charset=utf-8');
+      headers.set('Cache-Control', 'public, max-age=3600');
+    } else if (c.req.path === '/sitemap.xml') {
+      headers.set('Content-Type', 'application/xml; charset=utf-8');
+      headers.set('Cache-Control', 'public, max-age=3600');
+    } else if (c.req.path.startsWith('/assets/')) {
       headers.set('Cache-Control', 'public, max-age=31536000, immutable');
     } else if (
       c.req.path === '/' ||

@@ -136,6 +136,35 @@ const INITIAL_DESK_STATE: DeskStreamState = {
 
 const THEME_STORAGE_KEY = 'nextrate_theme_v2';
 
+const TAB_PATH_MAP: Record<NavTab, string> = {
+  dashboard: '/',
+  convert: '/convert',
+  markets: '/markets',
+  'chart-ai': '/chart-ai',
+  portfolio: '/portfolio',
+  watchlist: '/watchlist',
+};
+
+const TAB_TITLE_MAP: Record<NavTab, string> = {
+  dashboard: 'NextRate AI — Live Currency, Crypto & Multi-Agent Quant Terminal',
+  convert: 'Live Crypto, Fiat & Gold Converter — NextRate AI',
+  markets: '500+ Live Crypto & Forex Markets Screener — NextRate AI',
+  'chart-ai': 'Pro Charts, RSI/MACD & 4-Agent AI Market Desk — NextRate AI',
+  portfolio: 'Multi-Asset Crypto, Fiat & Gold Portfolio — NextRate AI',
+  watchlist: 'Cloud Watchlist & Price Alerts — NextRate AI',
+};
+
+function resolveInitialRoute(): { tab: NavTab; scrollToPlaybook: boolean } {
+  const path = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+  if (path === '/convert') return { tab: 'convert', scrollToPlaybook: false };
+  if (path === '/markets') return { tab: 'markets', scrollToPlaybook: false };
+  if (path === '/chart-ai') return { tab: 'chart-ai', scrollToPlaybook: false };
+  if (path === '/playbook') return { tab: 'chart-ai', scrollToPlaybook: true };
+  if (path === '/portfolio') return { tab: 'portfolio', scrollToPlaybook: false };
+  if (path === '/watchlist') return { tab: 'watchlist', scrollToPlaybook: false };
+  return { tab: 'dashboard', scrollToPlaybook: false };
+}
+
 function PageSkeleton() {
   return (
     <div className="space-y-4">
@@ -161,11 +190,51 @@ export function App() {
     refreshFiat,
   } = useMarket();
 
-  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const initialRoute = useMemo(() => resolveInitialRoute(), []);
+  const [activeTab, setActiveTab] = useState<NavTab>(initialRoute.tab);
   const [activeSymbol, setActiveSymbol] = useState('BTCUSDT');
   const [timeframe, setTimeframe] = useState<Timeframe>('15m');
   const [globalSearch, setGlobalSearch] = useState('');
   const playbookSectionRef = useRef<HTMLDivElement>(null);
+
+  // Sync URL path & dynamic document title / canonical link for SEO & history
+  useEffect(() => {
+    const targetPath = TAB_PATH_MAP[activeTab] ?? '/';
+    const currentPath = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+    if (
+      currentPath !== targetPath &&
+      !(activeTab === 'chart-ai' && currentPath === '/playbook')
+    ) {
+      window.history.pushState({}, '', targetPath);
+    }
+    document.title = TAB_TITLE_MAP[activeTab];
+    const canonical = document.querySelector('link[rel="canonical"]');
+    if (canonical) {
+      canonical.setAttribute(
+        'href',
+        `https://nextrate.sayedmahtab3.workers.dev${targetPath}`,
+      );
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setActiveTab(resolveInitialRoute().tab);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (!initialRoute.scrollToPlaybook) return;
+    const t = setTimeout(() => {
+      playbookSectionRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }, 300);
+    return () => clearTimeout(t);
+  }, [initialRoute.scrollToPlaybook]);
 
   // Theme preference persisted in localStorage
   const [theme, setTheme] = useState<ThemeMode>(() => {

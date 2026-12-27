@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://nextrate.sayedmahtab3.workers.dev/sitemap.xml
