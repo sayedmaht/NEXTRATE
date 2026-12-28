@@ -22,12 +22,12 @@ const BOOT_TIME = Date.now();
 
 const CSP_POLICY = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://checkout.razorpay.com",
+  "script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://www.googletagmanager.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
-  "connect-src 'self' https://data-api.binance.vision wss://data-stream.binance.vision:443 wss://data-stream.binance.vision wss://ws-feed.exchange.coinbase.com https://cdn.jsdelivr.net https://latest.currency-api.pages.dev https://*.supabase.co wss://*.supabase.co https://api.razorpay.com https://lumberjack.razorpay.com https://*.ingest.sentry.io",
-  "frame-src https://api.razorpay.com https://checkout.razorpay.com",
+  "connect-src 'self' https://data-api.binance.vision wss://data-stream.binance.vision:443 wss://data-stream.binance.vision wss://ws-feed.exchange.coinbase.com https://cdn.jsdelivr.net https://latest.currency-api.pages.dev https://*.supabase.co wss://*.supabase.co https://api.razorpay.com https://lumberjack.razorpay.com https://*.ingest.sentry.io https://www.googletagmanager.com https://www.google-analytics.com https://analytics.google.com https://*.google-analytics.com https://*.analytics.google.com",
+  "frame-src https://api.razorpay.com https://checkout.razorpay.com https://www.googletagmanager.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
