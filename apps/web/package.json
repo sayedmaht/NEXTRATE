@@ -20,7 +20,7 @@
     "react-dom": "^19.0.0",
     "sonner": "^2.0.8",
     "technicalindicators": "^3.1.0",
-    "trading-signals": "^6.5.1",
+    "trading-signals": "^8.4.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
