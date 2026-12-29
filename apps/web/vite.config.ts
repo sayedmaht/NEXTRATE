@@ -61,6 +61,7 @@ export default defineConfig(({ mode }) => ({
           /^\/\.well-known\//,
           /^\/robots\.txt$/,
           /^\/sitemap\.xml$/,
+          /^\/llms\.txt$/,
           /^\/og-image\.png$/,
           /^\/google[a-z0-9]+\.html$/,
         ],
@@ -89,6 +90,8 @@ export default defineConfig(({ mode }) => ({
   },
   build: {
     outDir: 'dist',
+    target: 'es2022',
+    minify: 'esbuild',
     sourcemap: false,
     chunkSizeWarningLimit: 600,
     rollupOptions: {
@@ -97,7 +100,6 @@ export default defineConfig(({ mode }) => ({
           charts: ['lightweight-charts'],
           quant: ['trading-signals', 'indicatorts', 'technicalindicators'],
           supabase: ['@supabase/supabase-js'],
-          'ui-vendor': ['lenis', 'sonner', 'lucide-react'],
         },
       },
     },

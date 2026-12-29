@@ -131,9 +131,10 @@ export function ProUpgradeModal({
         <button
           type="button"
           onClick={onClose}
+          aria-label="Close Pro upgrade modal"
           className="neu-btn absolute right-4 top-4 bg-[#FFE4E6] p-1.5 text-[#1A1A1A]"
         >
-          <X className="h-4 w-4" />
+          <X className="h-4 w-4" aria-hidden="true" />
         </button>
 
         <div className="inline-flex items-center gap-1.5 border-2 border-[#1A1A1A] bg-[#FACC15] px-3 py-1 text-[11px] font-bold uppercase text-[#1A1A1A]">
@@ -228,7 +229,7 @@ export function ProUpgradeModal({
             type="button"
             disabled={loading}
             onClick={handleCheckout}
-            className="neu-btn mt-5 flex w-full items-center justify-center gap-2 bg-[#3B82F6] py-3 text-sm font-bold uppercase text-white disabled:opacity-50"
+            className="neu-btn mt-5 flex w-full items-center justify-center gap-2 bg-[#0369A1] py-3 text-sm font-bold uppercase text-white disabled:opacity-50"
           >
             {loading ? (
               <Loader2 className="h-4 w-4 animate-spin" />

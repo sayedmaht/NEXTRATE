@@ -87,7 +87,7 @@ export function TermsPage({ onBackHome }: TermsPageProps) {
         <button
           type="button"
           onClick={onBackHome}
-          className="neu-btn mt-6 inline-flex items-center gap-2 bg-[#0095FF] px-4 py-2 text-xs font-bold uppercase text-white"
+          className="neu-btn mt-6 inline-flex items-center gap-2 bg-[#0369A1] px-4 py-2 text-xs font-bold uppercase text-white"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           <span>Back to Terminal</span>

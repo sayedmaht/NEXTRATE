@@ -22,3 +22,7 @@
 
 /registerSW.js
   Cache-Control: no-store, no-cache, must-revalidate
+
+/llms.txt
+  Content-Type: text/markdown; charset=utf-8
+  Cache-Control: public, max-age=3600

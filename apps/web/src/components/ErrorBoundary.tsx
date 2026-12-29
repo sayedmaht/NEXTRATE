@@ -52,7 +52,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="neu-btn mt-5 inline-flex items-center gap-2 bg-[#3B82F6] px-5 py-2.5 text-xs font-bold uppercase text-white"
+              className="neu-btn mt-5 inline-flex items-center gap-2 bg-[#0369A1] px-5 py-2.5 text-xs font-bold uppercase text-white"
             >
               <RefreshCw className="h-4 w-4" />
               <span>Reload App</span>

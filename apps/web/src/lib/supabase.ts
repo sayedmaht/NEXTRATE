@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   PortfolioHoldingSchema,
   PriceAlertSchema,
@@ -22,29 +22,68 @@ function isValidSupabaseConfig(url: string, key: string): boolean {
   return Boolean(url && key && !url.includes('your-project-id'));
 }
 
-let client: SupabaseClient | null = isValidSupabaseConfig(envUrl, envAnonKey)
-  ? createClient(envUrl, envAnonKey, {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: true,
-      },
-    })
-  : null;
-
+let client: SupabaseClient | null = null;
 let initPromise: Promise<SupabaseClient | null> | null = null;
+
+async function createSupabaseInstance(
+  url: string,
+  key: string,
+): Promise<SupabaseClient> {
+  const { createClient } = await import('@supabase/supabase-js');
+  return createClient(url, key, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+    },
+  });
+}
+
+export function hasPotentialSupabaseSession(): boolean {
+  try {
+    const search = window.location.search;
+    const hash = window.location.hash;
+    if (
+      hash.includes('access_token=') ||
+      hash.includes('refresh_token=') ||
+      search.includes('code=') ||
+      hash.includes('error_description=')
+    ) {
+      return true;
+    }
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) {
+        return true;
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return false;
+}
 
 export function getSupabaseClient(): SupabaseClient | null {
   return client;
 }
 
 export function isSupabaseConfigured(): boolean {
-  return client !== null;
+  return client !== null || isValidSupabaseConfig(envUrl, envAnonKey);
 }
 
 export async function initSupabase(): Promise<SupabaseClient | null> {
   if (client) return client;
   if (initPromise) return initPromise;
+
+  if (isValidSupabaseConfig(envUrl, envAnonKey)) {
+    initPromise = createSupabaseInstance(envUrl, envAnonKey)
+      .then((instance) => {
+        client = instance;
+        return client;
+      })
+      .catch(() => null);
+    return initPromise;
+  }
 
   const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
   initPromise = fetch(`${apiBase}/api/config`, { cache: 'no-store' })
@@ -58,13 +97,7 @@ export async function initSupabase(): Promise<SupabaseClient | null> {
       const key = data.supabaseAnonKey?.trim() ?? '';
       if (!isValidSupabaseConfig(url, key)) return null;
 
-      client = createClient(url, key, {
-        auth: {
-          persistSession: true,
-          autoRefreshToken: true,
-          detectSessionInUrl: true,
-        },
-      });
+      client = await createSupabaseInstance(url, key);
       return client;
     })
     .catch(() => null);

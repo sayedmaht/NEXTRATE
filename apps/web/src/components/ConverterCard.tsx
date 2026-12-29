@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { z } from 'zod';
-import { toast } from 'sonner';
 import type {
   AssetCatalogItem,
   FiatRates,
@@ -20,6 +19,7 @@ import {
 } from 'lucide-react';
 import { canUseFeature } from '../lib/entitlements';
 import { convertUniversalAmount } from '../lib/fiatEngine';
+import { notify } from '../lib/notify';
 import { NeoBrutalAssetPicker } from './NeoBrutalAssetPicker';
 
 interface ConverterCardProps {
@@ -175,9 +175,9 @@ export function ConverterCard({
     const text = `${amountInput} ${fromCode} = ${formatConvertedValue(output)} ${toCode}`;
     try {
       await navigator.clipboard.writeText(text);
-      toast.success(`Copied: ${text}`);
+      notify.success(`Copied: ${text}`);
     } catch {
-      toast.error('Clipboard unavailable');
+      notify.error('Clipboard unavailable');
     }
   };
 
@@ -188,9 +188,9 @@ export function ConverterCard({
     );
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
-      toast.success('Copied all 6 live batch conversions');
+      notify.success('Copied all 6 live batch conversions');
     } catch {
-      toast.error('Clipboard unavailable');
+      notify.error('Clipboard unavailable');
     }
   };
 
@@ -201,7 +201,7 @@ export function ConverterCard({
     setAmountInput('1');
     setAmountError(null);
 
-    toast('Converter reset to BTC → INR', {
+    notify('Converter reset to BTC → INR', {
       duration: 5000,
       action: {
         label: 'Undo',
@@ -231,36 +231,39 @@ export function ConverterCard({
           </div>
 
           <div className="flex items-center gap-2">
-            {fiatRates && (
-              <span className="border border-[#111111] bg-[#F7F6F2] px-2.5 py-1 text-[10px] font-bold uppercase text-[#111111]">
-                FX: {fiatRates.source} • {fiatRates.date}
-              </span>
-            )}
+            <span className="min-w-[144px] border border-[#111111] bg-[#F7F6F2] px-2.5 py-1 text-center text-[10px] font-bold uppercase text-[#111111] tabular-nums">
+              {fiatRates
+                ? `FX: ${fiatRates.source} • ${fiatRates.date}`
+                : 'FX: Syncing…'}
+            </span>
             <button
               type="button"
               onClick={handleResetPair}
               title="Reset converter pair"
+              aria-label="Reset converter pair"
               className="neu-btn bg-[#FFFFFF] p-2 text-[#111111]"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={onRefreshFiat}
               disabled={fiatRefreshing}
               title="Refresh FX rates"
+              aria-label="Refresh FX rates"
               className="neu-btn bg-[#FFFFFF] p-2 text-[#111111] disabled:opacity-50"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${fiatRefreshing ? 'animate-spin' : ''}`}
+                aria-hidden="true"
               />
             </button>
           </div>
         </div>
 
         {/* From box */}
-        <div className="mt-5 border-2 border-[#111111] bg-[#F7F6F2] p-3.5 shadow-[3px_3px_0_#111111]">
-          <div className="flex items-center justify-between border-b border-[#E4E4E7] pb-1.5 text-[11px] font-bold uppercase text-[#52525B]">
+        <div className="mt-5 min-h-[104px] border-2 border-[#111111] bg-[#F7F6F2] p-3.5 shadow-[3px_3px_0_#111111]">
+          <div className="flex items-center justify-between border-b border-[#E4E4E7] pb-1.5 text-[11px] font-bold uppercase text-[#3F3F46]">
             <span>From</span>
             <span>Live Spot Cross</span>
           </div>
@@ -279,13 +282,13 @@ export function ConverterCard({
               value={amountInput}
               onChange={(e) => handleAmountChange(e.target.value)}
               aria-label="Amount"
-              className={`neu-input min-w-0 flex-1 px-3 py-2 text-right font-mono text-2xl font-bold tabular-nums sm:text-3xl ${
-                amountError ? 'border-[#DC2626]' : ''
+              className={`neu-input min-h-[52px] min-w-0 flex-1 px-3 py-2 text-right font-mono text-2xl font-bold leading-tight tabular-nums sm:text-3xl ${
+                amountError ? 'border-[#B91C1C]' : ''
               }`}
             />
           </div>
           {amountError && (
-            <p className="mt-1.5 text-right text-[11px] font-bold text-[#DC2626]">
+            <p className="mt-1.5 text-right text-[11px] font-bold text-[#B91C1C]">
               {amountError}
             </p>
           )}
@@ -301,7 +304,7 @@ export function ConverterCard({
                 onClick={() => handleAmountChange(String(chip))}
                 className={`neu-btn px-3 py-1 font-mono text-xs font-bold tabular-nums ${
                   amountInput === String(chip)
-                    ? 'bg-[#0095FF] text-white'
+                    ? 'bg-[#0369A1] text-white'
                     : 'bg-[#FFFFFF] text-[#111111]'
                 }`}
               >
@@ -316,29 +319,30 @@ export function ConverterCard({
             aria-label="Swap currencies"
             className="neu-btn inline-flex items-center gap-1.5 bg-[#FDE047] px-3.5 py-1.5 text-xs font-bold uppercase text-[#111111]"
           >
-            <ArrowUpDown className="h-3.5 w-3.5" />
+            <ArrowUpDown className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Swap</span>
           </button>
         </div>
 
         {/* To box */}
-        <div className="border-2 border-[#111111] bg-[#FFF8E7] p-3.5 shadow-[3px_3px_0_#111111]">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E4E7] pb-1.5 text-[11px] font-bold uppercase text-[#52525B]">
+        <div className="min-h-[104px] border-2 border-[#111111] bg-[#FFF8E7] p-3.5 shadow-[3px_3px_0_#111111]">
+          <div className="flex min-h-[24px] flex-wrap items-center justify-between gap-2 border-b border-[#E4E4E7] pb-1.5 text-[11px] font-bold uppercase text-[#3F3F46]">
             <span>To (Live Output)</span>
             <div className="flex items-center gap-2">
-              {unitRate !== null && (
-                <span className="font-mono tabular-nums text-[#111111]">
-                  1 {fromCode} = {formatConvertedValue(unitRate)} {toCode}
-                </span>
-              )}
+              <span className="font-mono tabular-nums text-[#111111]">
+                1 {fromCode} ={' '}
+                {unitRate !== null ? formatConvertedValue(unitRate) : '—'}{' '}
+                {toCode}
+              </span>
               <button
                 type="button"
                 onClick={() => void handleCopyRate()}
                 disabled={output === null}
                 title="Copy converted value"
+                aria-label="Copy converted value"
                 className="inline-flex items-center gap-1 border border-[#111111] bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-bold text-[#111111] hover:bg-[#FDE047] disabled:opacity-40"
               >
-                <Copy className="h-3 w-3" />
+                <Copy className="h-3 w-3" aria-hidden="true" />
                 <span>Copy</span>
               </button>
             </div>
@@ -352,11 +356,11 @@ export function ConverterCard({
             />
 
             <div
-              className={`min-w-0 flex-1 truncate border-2 border-[#111111] bg-[#FFFFFF] px-3 py-2 text-right font-mono text-2xl font-bold tabular-nums sm:text-3xl ${
+              className={`min-h-[52px] min-w-0 flex-1 truncate border-2 border-[#111111] bg-[#FFFFFF] px-3 py-2 text-right font-mono text-2xl font-bold leading-tight tabular-nums sm:text-3xl ${
                 flashDir === 'up'
-                  ? 'animate-tick-up text-[#16A34A]'
+                  ? 'animate-tick-up text-[#047857]'
                   : flashDir === 'down'
-                    ? 'animate-tick-down text-[#DC2626]'
+                    ? 'animate-tick-down text-[#B91C1C]'
                     : 'text-[#111111]'
               }`}
             >
@@ -370,9 +374,9 @@ export function ConverterCard({
           <button
             type="button"
             onClick={onRefreshFiat}
-            className="neu-btn flex flex-1 items-center justify-center gap-2 bg-[#0095FF] py-2.5 text-xs font-bold uppercase text-white"
+            className="neu-btn flex flex-1 items-center justify-center gap-2 bg-[#0369A1] py-2.5 text-xs font-bold uppercase text-white"
           >
-            <Zap className="h-4 w-4" />
+            <Zap className="h-4 w-4" aria-hidden="true" />
             <span>Sync Latest Spot</span>
           </button>
 
@@ -382,7 +386,7 @@ export function ConverterCard({
               onClick={onOpenCopilot}
               className="neu-btn flex flex-1 items-center justify-center gap-2 bg-[#84CC16] py-2.5 text-xs font-bold uppercase text-[#111111]"
             >
-              <Sparkles className="h-4 w-4" />
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
               <span>Ask AI: {fromCode} → {toCode}?</span>
             </button>
           )}
@@ -390,7 +394,7 @@ export function ConverterCard({
       </div>
 
       {/* PRO FEATURE 3: 6-Currency Batch Converter + Bank/FX Hidden Fee Simulator */}
-      <div className="neu-card relative overflow-hidden p-5">
+      <div className="neu-card relative min-h-[218px] overflow-hidden p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E4E7] pb-3">
           <div className="flex border-2 border-[#111111] bg-[#F7F6F2] p-0.5 text-xs font-bold">
             <button
@@ -398,7 +402,7 @@ export function ConverterCard({
               onClick={() => setProTab('batch')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 ${
                 proTab === 'batch'
-                  ? 'bg-[#0095FF] text-white'
+                  ? 'bg-[#0369A1] text-white'
                   : 'text-[#111111]'
               }`}
             >
@@ -448,7 +452,7 @@ export function ConverterCard({
                       onClick={() =>
                         setEditingSlot(editingSlot === idx ? null : idx)
                       }
-                      className="text-[10px] font-bold text-[#0095FF] hover:underline"
+                      className="text-[10px] font-bold text-[#0369A1] hover:underline"
                     >
                       {editingSlot === idx ? 'Done' : 'Change'}
                     </button>
@@ -486,7 +490,7 @@ export function ConverterCard({
                     onClick={() => setFeePctInput(String(preset.pct))}
                     className={`neu-btn px-2.5 py-1 text-[11px] font-bold ${
                       Number(feePctInput) === preset.pct
-                        ? 'bg-[#0095FF] text-white'
+                        ? 'bg-[#0369A1] text-white'
                         : 'bg-[#FFFFFF] text-[#111111]'
                     }`}
                   >
@@ -502,6 +506,7 @@ export function ConverterCard({
                     step="0.1"
                     value={feePctInput}
                     onChange={(e) => setFeePctInput(e.target.value)}
+                    aria-label="Custom bank fee percentage"
                     className="neu-input w-20 px-2 py-1 text-xs font-bold tabular-nums"
                   />
                 </div>
@@ -509,7 +514,7 @@ export function ConverterCard({
 
               <div className="grid gap-3 border-2 border-[#111111] bg-[#FFF8E7] p-3.5 font-mono tabular-nums sm:grid-cols-3">
                 <div>
-                  <div className="text-[10px] font-bold text-[#52525B]">
+                  <div className="text-[10px] font-bold text-[#3F3F46]">
                     INTERBANK SPOT
                   </div>
                   <div className="text-base font-extrabold text-[#111111]">
@@ -517,21 +522,21 @@ export function ConverterCard({
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] font-bold text-[#52525B]">
+                  <div className="text-[10px] font-bold text-[#3F3F46]">
                     NET YOU RECEIVE
                   </div>
-                  <div className="text-base font-extrabold text-[#16A34A]">
+                  <div className="text-base font-extrabold text-[#047857]">
                     {formatConvertedValue(feeComparison.netTarget)} {toCode}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] font-bold text-[#BE123C]">
+                  <div className="text-[10px] font-bold text-[#991B1B]">
                     HIDDEN MARKUP LOST ({feeComparison.pct}%)
                   </div>
-                  <div className="text-base font-extrabold text-[#DC2626]">
+                  <div className="text-base font-extrabold text-[#B91C1C]">
                     -{formatConvertedValue(feeComparison.lostTarget)} {toCode}
                   </div>
-                  <div className="text-[10px] text-[#52525B]">
+                  <div className="text-[10px] text-[#3F3F46]">
                     (-{formatConvertedValue(feeComparison.lostSource)} {fromCode})
                   </div>
                 </div>

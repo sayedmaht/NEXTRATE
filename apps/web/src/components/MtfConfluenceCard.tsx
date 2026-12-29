@@ -192,7 +192,7 @@ export function MtfConfluenceCard({
       <div className={`mt-4 space-y-2 ${!gate.allowed ? 'select-none blur-sm' : ''}`}>
         {loading && rows.length === 0 ? (
           <div className="flex items-center gap-2 py-4 text-xs font-bold text-[#52525B]">
-            <Loader2 className="h-4 w-4 animate-spin text-[#0095FF]" />
+            <Loader2 className="h-4 w-4 animate-spin text-[#0369A1]" />
             <span>Evaluating 4 timeframes…</span>
           </div>
         ) : (
@@ -233,7 +233,7 @@ export function MtfConfluenceCard({
                     <td
                       className={`py-2 pr-2 font-bold ${
                         (r.macdHist ?? 0) >= 0
-                          ? 'text-[#16A34A]'
+                          ? 'text-[#047857]'
                           : 'text-[#DC2626]'
                       }`}
                     >

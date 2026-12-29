@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
+import type {
+  Candle,
+  StrategyExplainResponse,
+  Timeframe,
+  UserProfile,
+} from '@nextrate/shared';
 import {
   evaluateTraderPlaybook,
-  type Candle,
-  type StrategyExplainResponse,
-  type Timeframe,
   type TraderStrategyEvaluation,
-  type UserProfile,
-} from '@nextrate/shared';
+} from '@nextrate/shared/playbook';
 import {
   Award,
   Check,
@@ -146,7 +148,7 @@ export function ProTradersPlaybook({
             <button
               type="button"
               onClick={onUnlockPro}
-              className="neu-btn bg-[#0095FF] px-2.5 py-1 text-[11px] font-bold uppercase text-white"
+              className="neu-btn bg-[#0369A1] px-2.5 py-1 text-[11px] font-bold uppercase text-white"
             >
               Upgrade to Pro
             </button>
@@ -184,7 +186,7 @@ export function ProTradersPlaybook({
                     <h4 className="font-display mt-1 text-sm font-extrabold text-[#111111]">
                       {item.traderName}
                     </h4>
-                    <div className="text-xs font-bold text-[#0095FF]">
+                    <div className="text-xs font-bold text-[#0369A1]">
                       {item.strategyName}
                     </div>
                   </div>
@@ -202,7 +204,7 @@ export function ProTradersPlaybook({
                     <li key={i} className="flex items-start justify-between gap-2">
                       <span className="flex items-center gap-1.5 font-bold text-[#111111]">
                         {r.passed ? (
-                          <Check className="h-3.5 w-3.5 shrink-0 text-[#16A34A]" />
+                          <Check className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
                         ) : (
                           <X className="h-3.5 w-3.5 shrink-0 text-[#DC2626]" />
                         )}
@@ -252,7 +254,7 @@ export function ProTradersPlaybook({
                         {explanation.beginnerTrap}
                       </span>
                     </div>
-                    <p className="border-t border-[#E4E4E7] pt-1.5 text-[10px] text-[#71717A]">
+                    <p className="border-t border-[#E4E4E7] pt-1.5 text-[10px] text-[#52525B]">
                       {explanation.disclaimer} ({explanation.modelUsed}
                       {explanation.cached ? ' • Cached' : ''})
                     </p>

@@ -271,6 +271,20 @@ app.route('/api/ai', strategyExplainRoutes);
 app.route('/api/billing', billingRoutes);
 app.route('/api/telemetry', telemetryRoutes);
 
+app.get('/llms.txt', async (c) => {
+  if (c.env.ASSETS) {
+    const res = await c.env.ASSETS.fetch(c.req.raw);
+    if (res.ok) {
+      const headers = new Headers(res.headers);
+      applyBaseSecurityHeaders(headers);
+      headers.set('Content-Type', 'text/markdown; charset=utf-8');
+      headers.set('Cache-Control', 'public, max-age=3600');
+      return new Response(res.body, { status: 200, headers });
+    }
+  }
+  return c.text('Not Found', 404);
+});
+
 const KNOWN_SPA_ROUTES = new Set([
   '/',
   '/converter',
@@ -315,6 +329,9 @@ app.notFound(async (c) => {
       }
       if (normalizedPath === '/robots.txt') {
         headers.set('Content-Type', 'text/plain; charset=utf-8');
+        headers.set('Cache-Control', 'public, max-age=3600');
+      } else if (normalizedPath === '/llms.txt') {
+        headers.set('Content-Type', 'text/markdown; charset=utf-8');
         headers.set('Cache-Control', 'public, max-age=3600');
       } else if (normalizedPath === '/sitemap.xml') {
         headers.set('Content-Type', 'application/xml; charset=utf-8');

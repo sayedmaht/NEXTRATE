@@ -335,7 +335,7 @@ export function ProChart({
               onClick={() => onTimeframeChange(tf.id)}
               className={`neu-btn px-2.5 py-1 text-xs font-bold ${
                 timeframe === tf.id
-                  ? 'bg-[#3B82F6] text-white'
+                  ? 'bg-[#0369A1] text-white'
                   : 'bg-[#FFFFFF] text-[#1A1A1A]'
               }`}
             >
@@ -376,7 +376,7 @@ export function ProChart({
             O <strong className="text-[#1A1A1A]">{activeBar.open.toFixed(precision)}</strong>
           </span>
           <span>
-            H <strong className="text-[#16A34A]">{activeBar.high.toFixed(precision)}</strong>
+            H <strong className="text-[#047857]">{activeBar.high.toFixed(precision)}</strong>
           </span>
           <span>
             L <strong className="text-[#DC2626]">{activeBar.low.toFixed(precision)}</strong>

@@ -8,7 +8,6 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { toast } from 'sonner';
 import type {
   AssetCatalogItem,
   DynamicTickerItem,
@@ -17,6 +16,7 @@ import type {
 } from '@nextrate/shared';
 import { fetchMarketTickers } from '../lib/apiClient';
 import { buildAssetCatalog, fetchFiatRates } from '../lib/fiatEngine';
+import { notify } from '../lib/notify';
 import { marketStream, type ConnectionTelemetry } from '../lib/wsManager';
 
 interface MarketContextValue {
@@ -46,7 +46,7 @@ export function MarketProvider({ children }: { children: ReactNode }) {
   const prevStreamStateRef = useRef<ConnectionTelemetry['state']>('reconnecting');
 
   useEffect(() => {
-    marketStream.start();
+    let cancelled = false;
     const unsubTickers = marketStream.subscribeTickers(setTickers);
     const unsubTelemetry = marketStream.subscribeTelemetry((next) => {
       setConnTelemetry(next);
@@ -54,11 +54,22 @@ export function MarketProvider({ children }: { children: ReactNode }) {
         prevStreamStateRef.current !== 'failover' &&
         next.state === 'failover'
       ) {
-        toast.warning('Switched to Coinbase failover WebSocket stream');
+        notify.warning('Switched to Coinbase failover WebSocket stream');
       }
       prevStreamStateRef.current = next.state;
     });
+
+    const startAfterPaint = () => {
+      if (cancelled) return;
+      marketStream.start();
+    };
+    const rafId = requestAnimationFrame(() => {
+      setTimeout(startAfterPaint, 0);
+    });
+
     return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
       unsubTickers();
       unsubTelemetry();
       marketStream.stop();
@@ -88,11 +99,17 @@ export function MarketProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refreshFiat();
-    void refreshMarketCatalog();
+    let cancelled = false;
+    const initTimer = setTimeout(() => {
+      if (cancelled) return;
+      void refreshFiat();
+      void refreshMarketCatalog();
+    }, 0);
     const fiatTimer = setInterval(() => void refreshFiat(), 180_000);
     const catalogTimer = setInterval(() => void refreshMarketCatalog(), 60_000);
     return () => {
+      cancelled = true;
+      clearTimeout(initTimer);
       clearInterval(fiatTimer);
       clearInterval(catalogTimer);
     };

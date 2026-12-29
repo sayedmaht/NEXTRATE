@@ -168,9 +168,10 @@ export function AuthModal({
         <button
           type="button"
           onClick={onClose}
+          aria-label="Close sign in dialog"
           className="neu-btn absolute right-4 top-4 bg-[#FFE4E6] p-1.5 text-[#1A1A1A]"
         >
-          <X className="h-4 w-4" />
+          <X className="h-4 w-4" aria-hidden="true" />
         </button>
 
         <div className="inline-flex items-center gap-1.5 border-2 border-[#1A1A1A] bg-[#FACC15] px-2.5 py-1 text-[11px] font-bold uppercase text-[#1A1A1A]">
@@ -222,7 +223,7 @@ export function AuthModal({
               <button
                 type="submit"
                 disabled={loading}
-                className="neu-btn flex w-full items-center justify-center gap-2 bg-[#3B82F6] py-2.5 text-sm font-bold uppercase text-white disabled:opacity-50"
+                className="neu-btn flex w-full items-center justify-center gap-2 bg-[#0369A1] py-2.5 text-sm font-bold uppercase text-white disabled:opacity-50"
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                 <span>Verify 2FA Code</span>
@@ -319,7 +320,7 @@ export function AuthModal({
               <button
                 type="submit"
                 disabled={loading || !supabaseReady}
-                className="neu-btn flex w-full items-center justify-center gap-2 bg-[#3B82F6] py-2.5 text-sm font-bold uppercase text-white disabled:opacity-50"
+                className="neu-btn flex w-full items-center justify-center gap-2 bg-[#0369A1] py-2.5 text-sm font-bold uppercase text-white disabled:opacity-50"
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                 <span>
@@ -351,7 +352,7 @@ export function AuthModal({
                       setMode('signup');
                       setFieldErrors({});
                     }}
-                    className="font-bold text-[#3B82F6] underline"
+                    className="font-bold text-[#0369A1] underline"
                   >
                     Create account
                   </button>
@@ -365,7 +366,7 @@ export function AuthModal({
                       setMode('signin');
                       setFieldErrors({});
                     }}
-                    className="font-bold text-[#3B82F6] underline"
+                    className="font-bold text-[#0369A1] underline"
                   >
                     Sign in
                   </button>

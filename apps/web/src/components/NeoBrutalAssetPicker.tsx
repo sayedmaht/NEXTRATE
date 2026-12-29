@@ -159,12 +159,12 @@ function AssetRow({
               {item.category}
             </span>
             {isSelected && (
-              <span className="rounded-[3px] border border-[#111111] bg-[#0095FF] px-1 py-0.5 font-mono text-[9px] font-bold text-[#FFFFFF]">
+              <span className="rounded-[3px] border border-[#111111] bg-[#0369A1] px-1 py-0.5 font-mono text-[9px] font-bold text-[#FFFFFF]">
                 [ACTIVE]
               </span>
             )}
           </div>
-          <div className="truncate text-[11px] font-medium text-[#52525B]">
+          <div className="truncate text-[11px] font-medium text-[#3F3F46]">
             {item.name}
           </div>
         </div>
@@ -174,7 +174,7 @@ function AssetRow({
         <div className="text-right tabular-nums">
           <div
             className={`text-xs font-bold transition-colors ${
-              pulsing ? 'text-[#0095FF]' : 'text-[#111111]'
+              pulsing ? 'text-[#0369A1]' : 'text-[#111111]'
             }`}
           >
             {formatUsdCompact(item.priceUsd)}
@@ -183,15 +183,15 @@ function AssetRow({
             <div
               className={`mt-0.5 inline-block rounded-[3px] border border-[#111111] px-1 py-0.5 text-[10px] font-extrabold leading-none ${
                 isUp
-                  ? 'bg-[#DCFCE7] text-[#15803D]'
-                  : 'bg-[#FFE4E6] text-[#BE123C]'
+                  ? 'bg-[#DCFCE7] text-[#14532D]'
+                  : 'bg-[#FFE4E6] text-[#991B1B]'
               }`}
             >
               {isUp ? '+' : ''}
               {pct!.toFixed(2)}%
             </div>
           ) : (
-            <div className="mt-0.5 text-[10px] font-bold text-[#71717A]">
+            <div className="mt-0.5 text-[10px] font-bold text-[#52525B]">
               FX SPOT
             </div>
           )}
@@ -207,10 +207,10 @@ function AssetRow({
           className={`flex h-7 w-7 items-center justify-center rounded-[4px] border-2 transition ${
             isPinned
               ? 'border-[#111111] bg-[#FDE047] text-[#111111]'
-              : 'border-[#E4E4E7] bg-[#F7F6F2] text-[#71717A] hover:border-[#111111] hover:text-[#111111]'
+              : 'border-[#E4E4E7] bg-[#F7F6F2] text-[#52525B] hover:border-[#111111] hover:text-[#111111]'
           }`}
         >
-          <Star className={`h-3.5 w-3.5 ${isPinned ? 'fill-current' : ''}`} />
+          <Star className={`h-3.5 w-3.5 ${isPinned ? 'fill-current' : ''}`} aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -510,7 +510,7 @@ export function NeoBrutalAssetPicker({
                       onClick={() => setActiveTab(tab.id)}
                       className={`rounded-[4px] border-2 px-2.5 py-1 font-mono text-[10px] font-extrabold uppercase transition ${
                         active
-                          ? 'border-[#111111] bg-[#0095FF] text-[#FFFFFF] shadow-[3px_3px_0px_#111111]'
+                          ? 'border-[#111111] bg-[#0369A1] text-[#FFFFFF] shadow-[3px_3px_0px_#111111]'
                           : 'border-[#E4E4E7] bg-[#FFFFFF] text-[#52525B] hover:border-[#111111] hover:text-[#111111]'
                       }`}
                     >
@@ -581,7 +581,7 @@ export function NeoBrutalAssetPicker({
                   {visibleLimit < filteredAssets.length && (
                     <div
                       ref={loadMoreRef}
-                      className="py-2 text-center font-mono text-[10px] font-bold uppercase text-[#71717A]"
+                      className="py-2 text-center font-mono text-[10px] font-bold uppercase text-[#52525B]"
                     >
                       Loading more ({visibleLimit}/{filteredAssets.length})…
                     </div>

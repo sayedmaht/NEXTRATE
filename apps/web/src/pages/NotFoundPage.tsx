@@ -35,7 +35,7 @@ export function NotFoundPage({ onBackToConverter }: NotFoundPageProps) {
         <button
           type="button"
           onClick={onBackToConverter}
-          className="neu-btn mt-6 inline-flex items-center gap-2 bg-[#0095FF] px-5 py-2.5 text-xs font-bold uppercase text-white"
+          className="neu-btn mt-6 inline-flex items-center gap-2 bg-[#0369A1] px-5 py-2.5 text-xs font-bold uppercase text-white"
         >
           <ArrowLeftRight className="h-4 w-4" />
           <span>Back to Converter</span>

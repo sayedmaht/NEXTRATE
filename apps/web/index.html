@@ -45,7 +45,7 @@
     />
     <meta
       property="og:description"
-      content="Convert 350+ live cryptocurrencies, 165+ world fiat currencies, and precious metals in real time with pro charts, quant math, and a 4-agent AI market desk."
+      content="Convert 350+ live crypto coins, 165+ fiat currencies &amp; gold in real time with pro charts and a 4-agent AI desk."
     />
     <meta property="og:image" content="%VITE_SITE_URL%/og-image.png" />
     <meta property="og:image:width" content="1200" />
@@ -59,7 +59,7 @@
     />
     <meta
       name="twitter:description"
-      content="Convert 350+ live cryptocurrencies, 165+ world fiat currencies, and precious metals in real time with pro charts, quant math, and a 4-agent AI market desk."
+      content="Convert 350+ live crypto coins, 165+ fiat currencies &amp; gold in real time with pro charts and a 4-agent AI desk."
     />
     <meta name="twitter:image" content="%VITE_SITE_URL%/og-image.png" />
 
@@ -126,13 +126,22 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
+      rel="preload"
+      as="style"
       href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap"
-      rel="stylesheet"
+      onload="this.onload=null;this.rel='stylesheet'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
   </head>
   <body class="bg-[#FFFDF7] text-[#1A1A1A] antialiased selection:bg-[#FACC15]">
-    <div id="root">
-      <main style="max-width:960px;margin:48px auto;padding:24px;font-family:'Space Grotesk',sans-serif;color:#111111;">
+    <div id="root"></div>
+    <noscript>
+      <main style="max-width:960px;margin:48px auto;padding:24px;font-family:sans-serif;color:#111111;">
         <h1>NextRate AI — Live 500+ Crypto, FX &amp; Gold Converter + AI</h1>
         <p>
           Convert 350+ live cryptocurrencies, 165+ world fiat currencies, and precious metals in real time with pro charts, quant math, and a 4-agent AI market desk.
@@ -147,7 +156,7 @@
           <a href="/terms">Terms of Service</a>
         </nav>
       </main>
-    </div>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

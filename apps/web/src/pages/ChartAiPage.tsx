@@ -153,7 +153,7 @@ export function ChartAiPage({
                 : '—'}
             </div>
             <div className="flex items-center gap-2 text-xs font-bold">
-              <span className={up ? 'text-[#16A34A]' : 'text-[#DC2626]'}>
+              <span className={up ? 'text-[#047857]' : 'text-[#DC2626]'}>
                 {up ? '+' : ''}
                 {pct.toFixed(2)}% ({isCrypto ? '24h' : timeframe})
               </span>

@@ -73,10 +73,10 @@ export function ConvertPage({
 
       {/* Below 2xl (<1536px): stack cleanly in a 2-column grid underneath Converter */}
       <div className="grid gap-5 md:grid-cols-2 2xl:col-span-5 2xl:grid-cols-1">
-        <div className="neu-card p-5">
+        <div className="neu-card min-h-[268px] p-5">
           <div className="mb-3 flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center border-2 border-[#111111] bg-[#84CC16]">
-              <Globe2 className="h-4 w-4 text-[#111111]" />
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center border-2 border-[#111111] bg-[#84CC16]">
+              <Globe2 className="h-4 w-4 text-[#111111]" aria-hidden="true" />
             </span>
             <h3 className="font-display text-sm font-bold uppercase text-[#111111]">
               Live Cross-Rate Matrix
@@ -101,12 +101,12 @@ export function ConvertPage({
                     onChangeFrom(b.from);
                     onChangeTo(b.to);
                   }}
-                  className="neu-card-hover p-3 text-left"
+                  className="neu-card-hover min-h-[66px] p-3 text-left"
                 >
-                  <div className="text-[11px] font-bold uppercase text-[#52525B]">
+                  <div className="text-[11px] font-bold uppercase text-[#3F3F46]">
                     {b.label}
                   </div>
-                  <div className="mt-1 font-mono text-sm font-bold text-[#111111] tabular-nums">
+                  <div className="mt-1 font-mono text-sm font-bold leading-tight text-[#111111] tabular-nums">
                     {unitRate !== null
                       ? unitRate >= 100
                         ? unitRate.toLocaleString('en-US', {

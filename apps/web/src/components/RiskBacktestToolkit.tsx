@@ -186,7 +186,7 @@ export function RiskBacktestToolkit({
             type="button"
             onClick={() => setTab('sizer')}
             className={`px-2.5 py-1 ${
-              tab === 'sizer' ? 'bg-[#0095FF] text-white' : 'text-[#111111]'
+              tab === 'sizer' ? 'bg-[#0369A1] text-white' : 'text-[#111111]'
             }`}
           >
             Position Sizer
@@ -195,7 +195,7 @@ export function RiskBacktestToolkit({
             type="button"
             onClick={() => setTab('dca')}
             className={`px-2.5 py-1 ${
-              tab === 'dca' ? 'bg-[#0095FF] text-white' : 'text-[#111111]'
+              tab === 'dca' ? 'bg-[#0369A1] text-white' : 'text-[#111111]'
             }`}
           >
             90D DCA Backtest
@@ -320,7 +320,7 @@ export function RiskBacktestToolkit({
                 </div>
                 <div
                   className={`text-sm font-extrabold ${
-                    sizer.lowRrWarning ? 'text-[#DC2626]' : 'text-[#16A34A]'
+                    sizer.lowRrWarning ? 'text-[#DC2626]' : 'text-[#047857]'
                   }`}
                 >
                   1:{sizer.rrRatio.toFixed(2)} R:R
@@ -381,7 +381,7 @@ export function RiskBacktestToolkit({
                     <div
                       className={`text-sm font-extrabold ${
                         dcaResult.roiPct >= 0
-                          ? 'text-[#16A34A]'
+                          ? 'text-[#047857]'
                           : 'text-[#DC2626]'
                       }`}
                     >
@@ -416,7 +416,7 @@ export function RiskBacktestToolkit({
                           <div
                             key={idx}
                             style={{ height: `${hPct}%` }}
-                            className="flex-1 bg-[#0095FF]"
+                            className="flex-1 bg-[#0369A1]"
                           />
                         );
                       })}

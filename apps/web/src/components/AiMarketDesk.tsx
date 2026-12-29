@@ -97,7 +97,7 @@ export function AiMarketDesk({
               onClick={() => handleModeClick('quick')}
               className={`px-2.5 py-1 font-bold transition ${
                 mode === 'quick'
-                  ? 'bg-[#3B82F6] text-white'
+                  ? 'bg-[#0369A1] text-white'
                   : 'text-[#52525B] hover:text-[#1A1A1A]'
               }`}
             >
@@ -171,7 +171,7 @@ export function AiMarketDesk({
             <button
               type="button"
               onClick={onOpenProModal}
-              className="neu-btn bg-[#0095FF] px-2.5 py-1 text-[11px] font-bold uppercase text-white"
+              className="neu-btn bg-[#0369A1] px-2.5 py-1 text-[11px] font-bold uppercase text-white"
             >
               Upgrade to Pro
             </button>
@@ -285,7 +285,7 @@ export function AiMarketDesk({
           <div className="animate-agent-reveal border-2 border-[#1A1A1A] bg-[#FEFCE8] p-3.5 shadow-[3px_3px_0_#1A1A1A]">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase text-[#1A1A1A]">
-                <ShieldCheck className="h-3.5 w-3.5 text-[#3B82F6]" />
+                <ShieldCheck className="h-3.5 w-3.5 text-[#0369A1]" />
                 4. Chief Risk Officer
               </span>
               <span className="border border-[#1A1A1A] bg-[#FACC15] px-2 py-0.5 text-[11px] font-bold text-[#1A1A1A] tabular-nums">
@@ -317,7 +317,7 @@ export function AiMarketDesk({
                 onClick={() => onSaveReport(deskState.report!)}
                 className="neu-btn mt-3 inline-flex w-full items-center justify-center gap-1.5 bg-[#FFFFFF] py-1.5 text-xs font-bold uppercase text-[#1A1A1A] disabled:opacity-60"
               >
-                <BookmarkCheck className="h-3.5 w-3.5 text-[#3B82F6]" />
+                <BookmarkCheck className="h-3.5 w-3.5 text-[#0369A1]" />
                 <span>
                   {savedReportSuccess
                     ? 'Saved to Cloud Reports'

@@ -111,7 +111,7 @@ export function WatchlistPage({
           onClick={() =>
             onRequireAuth('Sign in to sync Watchlists, Alerts & Reports.')
           }
-          className="neu-btn mt-5 bg-[#0095FF] px-5 py-2.5 text-xs font-bold uppercase text-white"
+          className="neu-btn mt-5 bg-[#0369A1] px-5 py-2.5 text-xs font-bold uppercase text-white"
         >
           Sign In / Create Free Account
         </button>
@@ -219,7 +219,7 @@ export function WatchlistPage({
                     <div className="text-sm font-bold text-[#111111]">
                       {item.symbol}
                     </div>
-                    <div className="text-[11px] font-bold text-[#0095FF]">
+                    <div className="text-[11px] font-bold text-[#0369A1]">
                       Open Chart &amp; AI →
                     </div>
                   </button>
@@ -231,7 +231,7 @@ export function WatchlistPage({
                       </div>
                       <div
                         className={`text-[11px] font-bold ${
-                          pct >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'
+                          pct >= 0 ? 'text-[#047857]' : 'text-[#DC2626]'
                         }`}
                       >
                         {pct >= 0 ? '+' : ''}
@@ -258,7 +258,7 @@ export function WatchlistPage({
       <div className="neu-card p-5 lg:col-span-7">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Bell className="h-4 w-4 text-[#0095FF]" />
+            <Bell className="h-4 w-4 text-[#0369A1]" />
             <h3 className="font-display text-base font-bold uppercase text-[#111111]">
               Always-On Cloud Price Alerts
             </h3>
@@ -374,7 +374,7 @@ export function WatchlistPage({
           <button
             type="submit"
             disabled={submitting}
-            className="neu-btn inline-flex items-center justify-center gap-1.5 bg-[#0095FF] px-4 py-2 text-xs font-bold uppercase text-white disabled:opacity-50"
+            className="neu-btn inline-flex items-center justify-center gap-1.5 bg-[#0369A1] px-4 py-2 text-xs font-bold uppercase text-white disabled:opacity-50"
           >
             {submitting ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -405,7 +405,7 @@ export function WatchlistPage({
                 <div className="font-bold tabular-nums">
                   <span className="text-[#111111]">{a.symbol}</span>{' '}
                   <span className="text-[#52525B]">{a.direction}</span>{' '}
-                  <span className="text-[#0095FF]">
+                  <span className="text-[#0369A1]">
                     ${a.target_price.toLocaleString()}
                   </span>
                   <span className="ml-2 border border-[#111111] bg-[#F7F6F2] px-1.5 py-0.5 font-mono text-[9px] uppercase text-[#111111]">
@@ -433,7 +433,7 @@ export function WatchlistPage({
 
       <div className="neu-card p-5 lg:col-span-12">
         <div className="flex items-center gap-2">
-          <FileText className="h-4 w-4 text-[#16A34A]" />
+          <FileText className="h-4 w-4 text-[#047857]" />
           <h3 className="font-display text-base font-bold uppercase text-[#111111]">
             Saved AI Market Desk Reports
           </h3>

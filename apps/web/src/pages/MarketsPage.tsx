@@ -198,7 +198,7 @@ export function MarketsPage({
               }}
               className={`px-3 py-1.5 ${
                 segment === 'crypto'
-                  ? 'bg-[#0095FF] text-white'
+                  ? 'bg-[#0369A1] text-white'
                   : 'text-[#111111]'
               }`}
             >
@@ -250,7 +250,7 @@ export function MarketsPage({
                   setMaxPct('');
                   setMinVolUsd('');
                 }}
-                className="text-[11px] font-bold text-[#0095FF] underline"
+                className="text-[11px] font-bold text-[#0369A1] underline"
               >
                 Reset Filters
               </button>
@@ -273,7 +273,7 @@ export function MarketsPage({
                 onClick={() => setPreset(p.id)}
                 className={`neu-btn px-2.5 py-1 text-[11px] font-bold ${
                   preset === p.id
-                    ? 'bg-[#0095FF] text-white'
+                    ? 'bg-[#0369A1] text-white'
                     : 'bg-[#FFFFFF] text-[#111111]'
                 }`}
               >
@@ -383,9 +383,9 @@ export function MarketsPage({
                       <button
                         type="button"
                         onClick={() => onSelectPairForChart(pairSymbol)}
-                        className="neu-btn inline-flex flex-1 items-center justify-center gap-1.5 bg-[#0095FF] py-2 text-xs font-bold uppercase text-white"
+                        className="neu-btn inline-flex flex-1 items-center justify-center gap-1.5 bg-[#0369A1] py-2 text-xs font-bold uppercase text-white"
                       >
-                        <CandlestickChart className="h-3.5 w-3.5" />
+                        <CandlestickChart className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Open Chart &amp; AI</span>
                       </button>
 
@@ -397,13 +397,18 @@ export function MarketsPage({
                             ? 'Remove from Watchlist'
                             : 'Add to Watchlist'
                         }
+                        aria-label={
+                          isWatched
+                            ? `Remove ${pairSymbol} from Watchlist`
+                            : `Add ${pairSymbol} to Watchlist`
+                        }
                         className={`neu-btn p-2 ${
                           isWatched
                             ? 'bg-[#FDE047] text-[#111111]'
                             : 'bg-[#FFFFFF] text-[#111111]'
                         }`}
                       >
-                        <Bookmark className="h-3.5 w-3.5" />
+                        <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     </div>
                   </div>
@@ -465,7 +470,7 @@ export function MarketsPage({
                       onClick={() =>
                         onSelectPairForChart(toChartSymbol(c.code, c.category))
                       }
-                      className="neu-btn flex flex-1 items-center justify-center gap-1.5 bg-[#0095FF] py-1.5 text-xs font-bold uppercase text-white"
+                      className="neu-btn flex flex-1 items-center justify-center gap-1.5 bg-[#0369A1] py-1.5 text-xs font-bold uppercase text-white"
                     >
                       <CandlestickChart className="h-3.5 w-3.5" />
                       <span>Chart &amp; AI</span>

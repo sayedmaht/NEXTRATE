@@ -104,7 +104,7 @@ export function AdminControlDrawer({
               <span>★ Admin Control Panel</span>
             </div>
             <h2 className="font-display mt-1.5 flex items-center gap-1.5 text-lg font-bold uppercase text-[#1A1A1A]">
-              <Sliders className="h-4 w-4 text-[#0095FF]" />
+              <Sliders className="h-4 w-4 text-[#0369A1]" />
               <span>Flags & AI Credit Savings</span>
             </h2>
           </div>
@@ -112,9 +112,10 @@ export function AdminControlDrawer({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close Admin Panel"
             className="neu-btn bg-[#FFE4E6] p-1.5 text-[#1A1A1A]"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -124,7 +125,7 @@ export function AdminControlDrawer({
             <div className="neu-card bg-[#EFF6FF] p-3.5">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-xs font-bold uppercase text-[#1A1A1A]">
-                  <Cpu className="h-4 w-4 text-[#0095FF]" />
+                  <Cpu className="h-4 w-4 text-[#0369A1]" />
                   <span>Credit-Slasher Gateway</span>
                 </span>
                 <span className="border border-[#1A1A1A] bg-[#84CC16] px-2 py-0.5 font-mono text-[11px] font-bold text-[#1A1A1A] tabular-nums">
@@ -135,13 +136,13 @@ export function AdminControlDrawer({
               <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] font-bold tabular-nums">
                 <div className="border border-[#1A1A1A] bg-[#FFFFFF] p-2">
                   <div className="text-[#52525B]">CACHE HITS</div>
-                  <div className="text-sm text-[#16A34A]">
+                  <div className="text-sm text-[#047857]">
                     {stats.aiCredits.cacheHits}
                   </div>
                 </div>
                 <div className="border border-[#1A1A1A] bg-[#FFFFFF] p-2">
                   <div className="text-[#52525B]">IN-FLIGHT DEDUPED</div>
-                  <div className="text-sm text-[#0095FF]">
+                  <div className="text-sm text-[#0369A1]">
                     {stats.aiCredits.dedupedHits}
                   </div>
                 </div>
@@ -164,7 +165,7 @@ export function AdminControlDrawer({
                   <span
                     key={name}
                     className={`inline-flex items-center gap-1 border border-[#1A1A1A] px-1.5 py-0.5 ${
-                      ok ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#F7F6F2] text-[#71717A]'
+                      ok ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#F7F6F2] text-[#52525B]'
                     }`}
                   >
                     <Activity className="h-2.5 w-2.5" />

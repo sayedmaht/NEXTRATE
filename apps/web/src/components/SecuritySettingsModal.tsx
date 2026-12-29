@@ -153,9 +153,10 @@ export function SecuritySettingsModal({
         <button
           type="button"
           onClick={onClose}
+          aria-label="Close settings dialog"
           className="neu-btn absolute right-4 top-4 bg-[#FFE4E6] p-1.5 text-[#1A1A1A]"
         >
-          <X className="h-4 w-4" />
+          <X className="h-4 w-4" aria-hidden="true" />
         </button>
 
         <div className="inline-flex items-center gap-1.5 border-2 border-[#1A1A1A] bg-[#FACC15] px-2.5 py-1 text-[11px] font-bold uppercase text-[#1A1A1A]">
@@ -170,7 +171,7 @@ export function SecuritySettingsModal({
         {/* Theme & Contrast Selector */}
         <div className="mt-5 border-2 border-[#1A1A1A] bg-[#FFF8E7] p-4">
           <div className="flex items-center gap-2 text-xs font-bold uppercase text-[#1A1A1A]">
-            <Palette className="h-4 w-4 text-[#3B82F6]" />
+            <Palette className="h-4 w-4 text-[#0369A1]" />
             <span>Theme & Contrast Mode</span>
           </div>
           <div className="mt-3 grid grid-cols-3 gap-2">
@@ -190,7 +191,7 @@ export function SecuritySettingsModal({
                 }}
                 className={`neu-btn py-2 text-[11px] font-bold uppercase ${
                   theme === opt.id
-                    ? 'bg-[#3B82F6] text-white'
+                    ? 'bg-[#0369A1] text-white'
                     : 'bg-[#FFFFFF] text-[#1A1A1A]'
                 }`}
               >
@@ -204,7 +205,7 @@ export function SecuritySettingsModal({
         <div className="mt-4 border-2 border-[#1A1A1A] bg-[#FFFFFF] p-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-bold uppercase text-[#1A1A1A]">
-              <KeyRound className="h-4 w-4 text-[#16A34A]" />
+              <KeyRound className="h-4 w-4 text-[#047857]" />
               <span>Two-Factor Auth (TOTP)</span>
             </div>
             {verifiedFactors.length > 0 && (
@@ -262,6 +263,8 @@ export function SecuritySettingsModal({
                     <img
                       src={qrCodeUri}
                       alt="Scan TOTP QR Code"
+                      width={160}
+                      height={160}
                       className="h-40 w-40 border border-[#1A1A1A] bg-white p-1"
                     />
                     {manualSecret && (
@@ -296,7 +299,7 @@ export function SecuritySettingsModal({
                   <button
                     type="submit"
                     disabled={verifying}
-                    className="neu-btn flex w-full items-center justify-center gap-2 bg-[#3B82F6] py-2 text-xs font-bold uppercase text-white disabled:opacity-50"
+                    className="neu-btn flex w-full items-center justify-center gap-2 bg-[#0369A1] py-2 text-xs font-bold uppercase text-white disabled:opacity-50"
                   >
                     {verifying && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     <span>Verify & Activate 2FA</span>

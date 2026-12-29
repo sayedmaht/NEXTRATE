@@ -27,7 +27,7 @@ export function QuantStrip({ telemetry }: QuantStripProps) {
     telemetry.rsiZone === 'Overbought'
       ? 'text-[#DC2626]'
       : telemetry.rsiZone === 'Oversold'
-        ? 'text-[#16A34A]'
+        ? 'text-[#047857]'
         : 'text-[#1A1A1A]';
 
   const macdPositive = (telemetry.macd.histogram ?? 0) >= 0;
@@ -36,7 +36,7 @@ export function QuantStrip({ telemetry }: QuantStripProps) {
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <div className="neu-card bg-[#FFF8E7] p-3">
         <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-[#52525B]">
-          <Activity className="h-3.5 w-3.5 text-[#3B82F6]" />
+          <Activity className="h-3.5 w-3.5 text-[#0369A1]" />
           <span>Regime</span>
         </div>
         <div className="mt-1.5">
@@ -53,7 +53,7 @@ export function QuantStrip({ telemetry }: QuantStripProps) {
       <div className="neu-card p-3">
         <div className="flex items-center justify-between text-[11px] font-bold uppercase text-[#52525B]">
           <span className="flex items-center gap-1">
-            <Gauge className="h-3.5 w-3.5 text-[#3B82F6]" />
+            <Gauge className="h-3.5 w-3.5 text-[#0369A1]" />
             RSI (14)
           </span>
           <span className="text-[10px]">{telemetry.rsiZone}</span>
@@ -70,7 +70,7 @@ export function QuantStrip({ telemetry }: QuantStripProps) {
         </div>
         <div
           className={`mt-1.5 text-base font-bold tabular-nums ${
-            macdPositive ? 'text-[#16A34A]' : 'text-[#DC2626]'
+            macdPositive ? 'text-[#047857]' : 'text-[#DC2626]'
           }`}
         >
           {telemetry.macd.histogram !== null

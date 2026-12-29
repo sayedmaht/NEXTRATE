@@ -7,8 +7,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import Lenis from 'lenis';
-import { Toaster, toast } from 'sonner';
 import {
   DEFAULT_FEATURE_FLAGS,
   chartSymbolToAssetCode,
@@ -19,6 +17,7 @@ import {
   type FeatureFlags,
   type PortfolioHolding,
   type PriceAlert,
+  type QuantTelemetry,
   type SavedReportRow,
   type Timeframe,
   type UserProfile,
@@ -59,7 +58,7 @@ import {
   incrementGuestQuickScansToday,
 } from './lib/entitlements';
 import { convertUniversalAmount } from './lib/fiatEngine';
-import { computeQuantTelemetry } from './lib/quantEngine';
+import { notify } from './lib/notify';
 import {
   addToWatchlist,
   createPortfolioHolding,
@@ -73,20 +72,21 @@ import {
   fetchUserProfile,
   fetchWatchlist,
   getSupabaseClient,
+  hasPotentialSupabaseSession,
   initSupabase,
   isSupabaseConfigured,
   removeFromWatchlist,
   saveDeskReportToCloud,
 } from './lib/supabase';
 import { marketStream } from './lib/wsManager';
+import { ConvertPage } from './pages/ConvertPage';
+import { DashboardPage } from './pages/DashboardPage';
 
-// Code-split pages & heavy modals/drawers
-const DashboardPage = lazy(() =>
-  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+const LazyToaster = lazy(() =>
+  import('sonner').then((m) => ({ default: m.Toaster })),
 );
-const ConvertPage = lazy(() =>
-  import('./pages/ConvertPage').then((m) => ({ default: m.ConvertPage })),
-);
+
+// Code-split secondary & heavy pages and modals/drawers
 const MarketsPage = lazy(() =>
   import('./pages/MarketsPage').then((m) => ({ default: m.MarketsPage })),
 );
@@ -159,12 +159,14 @@ const TAB_PATH_MAP: Record<NavTab, string> = {
 
 const TAB_SEO_MAP: Record<
   NavTab,
-  { title: string; description: string; noindex: boolean }
+  { title: string; description: string; ogDescription?: string; noindex: boolean }
 > = {
   dashboard: {
     title: 'NextRate AI — Live 500+ Crypto, FX & Gold Converter + AI',
     description:
       'Convert 350+ live cryptocurrencies, 165+ world fiat currencies, and precious metals in real time with pro charts, quant math, and a 4-agent AI market desk.',
+    ogDescription:
+      'Convert 350+ live crypto coins, 165+ fiat currencies & gold in real time with pro charts and a 4-agent AI desk.',
     noindex: false,
   },
   convert: {
@@ -300,6 +302,7 @@ export function App() {
     return {
       title: base.title,
       description: base.description,
+      ogDescription: base.ogDescription,
       canonicalPath: isAdminOrSettings ? pathNow : TAB_PATH_MAP[activeTab],
       noindex: base.noindex || isAdminOrSettings,
     };
@@ -311,6 +314,7 @@ export function App() {
       : {
           title: currentSeo.title,
           description: currentSeo.description,
+          ogDescription: currentSeo.ogDescription,
           canonicalPath:
             extraView === 'privacy'
               ? '/privacy'
@@ -386,10 +390,18 @@ export function App() {
     }
   }, [theme]);
 
-  // Runtime feature flags
+  // Runtime feature flags (deferred slightly so initial paint finishes first)
   const [flags, setFlags] = useState<FeatureFlags>(DEFAULT_FEATURE_FLAGS);
+  const [toasterReady, setToasterReady] = useState(false);
   useEffect(() => {
-    void fetchRuntimeFlags().then(setFlags);
+    const tFlags = setTimeout(() => {
+      void fetchRuntimeFlags().then(setFlags);
+    }, 150);
+    const tToast = setTimeout(() => setToasterReady(true), 400);
+    return () => {
+      clearTimeout(tFlags);
+      clearTimeout(tToast);
+    };
   }, []);
 
   // Converter state
@@ -403,19 +415,20 @@ export function App() {
       prevStreamStateRef.current !== 'failover' &&
       connTelemetry.state === 'failover'
     ) {
-      toast.warning('Switched to failover WebSocket/polling stream');
+      notify.warning('Switched to failover WebSocket/polling stream');
     }
     prevStreamStateRef.current = connTelemetry.state;
   }, [connTelemetry.state]);
 
-  // Chart candles
+  // Chart candles & Telemetry (loaded on demand when Chart & AI or Copilot is active)
   const [candles, setCandles] = useState<Candle[]>([]);
   const [latestCandle, setLatestCandle] = useState<Candle | null>(null);
   const [candlesLoading, setCandlesLoading] = useState(false);
+  const [telemetry, setTelemetry] = useState<QuantTelemetry | null>(null);
 
-  // Crowd odds
+  // Crowd odds (starts loading=true to prevent 0px -> skeleton layout shift)
   const [odds, setOdds] = useState<CrowdOdd[]>([]);
-  const [oddsLoading, setOddsLoading] = useState(false);
+  const [oddsLoading, setOddsLoading] = useState(true);
 
   // AI Desk
   const [deskMode, setDeskMode] = useState<DeskMode>('quick');
@@ -449,26 +462,42 @@ export function App() {
     new Map(),
   );
 
-  // Lenis smooth scroll
+  // Lenis smooth scroll (loaded lazily after LCP)
   useEffect(() => {
-    const lenis = new Lenis({
-      duration: 1.0,
-      smoothWheel: true,
-    });
+    let disposed = false;
     let rafId = 0;
-    const raf = (time: number) => {
-      lenis.raf(time);
-      rafId = requestAnimationFrame(raf);
-    };
-    rafId = requestAnimationFrame(raf);
+    let destroyLenis: (() => void) | null = null;
+
+    const timer = setTimeout(() => {
+      void import('lenis').then(({ default: Lenis }) => {
+        if (disposed) return;
+        const lenis = new Lenis({
+          duration: 1.0,
+          smoothWheel: true,
+        });
+        const raf = (time: number) => {
+          lenis.raf(time);
+          rafId = requestAnimationFrame(raf);
+        };
+        rafId = requestAnimationFrame(raf);
+        destroyLenis = () => {
+          cancelAnimationFrame(rafId);
+          lenis.destroy();
+        };
+      });
+    }, 1000);
+
     return () => {
-      cancelAnimationFrame(rafId);
-      lenis.destroy();
+      disposed = true;
+      clearTimeout(timer);
+      destroyLenis?.();
     };
   }, []);
 
-  // Candles loader + live candle subscription
+  // Candles loader + live candle subscription (active only for Chart & AI or Copilot)
+  const needsChartData = activeTab === 'chart-ai' || copilotOpen;
   useEffect(() => {
+    if (!needsChartData) return;
     let cancelled = false;
     marketStream.setChartSubscription(activeSymbol, timeframe);
     setCandlesLoading(true);
@@ -513,7 +542,7 @@ export function App() {
       cancelled = true;
       unsubCandles();
     };
-  }, [activeSymbol, timeframe]);
+  }, [activeSymbol, timeframe, needsChartData]);
 
   // Crowd probability pulse loader (gated by feature flag)
   useEffect(() => {
@@ -564,60 +593,81 @@ export function App() {
   useEffect(() => {
     let active = true;
     let unsubscribe: (() => void) | undefined;
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
 
-    void initSupabase().then((sb) => {
-      if (!active || !sb) return;
-      setSupabaseReady(true);
+    const bootSupabase = () => {
+      void initSupabase().then((sb) => {
+        if (!active || !sb) return;
+        setSupabaseReady(true);
 
-      void sb.auth.getSession().then(({ data }) => {
-        if (!active) return;
-        const sess = data.session;
-        setUserId(sess?.user.id ?? null);
-        setUserEmail(sess?.user.email ?? null);
-        setAccessToken(sess?.access_token ?? null);
-        if (sess?.user.id) {
-          void syncCloudData(sess.user.id, sess.access_token);
-        }
+        void sb.auth.getSession().then(({ data }) => {
+          if (!active) return;
+          const sess = data.session;
+          setUserId(sess?.user.id ?? null);
+          setUserEmail(sess?.user.email ?? null);
+          setAccessToken(sess?.access_token ?? null);
+          if (sess?.user.id) {
+            void syncCloudData(sess.user.id, sess.access_token);
+          }
+        });
+
+        const { data: listener } = sb.auth.onAuthStateChange((_event, sess) => {
+          setUserId(sess?.user.id ?? null);
+          setUserEmail(sess?.user.email ?? null);
+          setAccessToken(sess?.access_token ?? null);
+          if (sess?.user.id) {
+            void syncCloudData(sess.user.id, sess.access_token);
+          } else {
+            setProfile(null);
+            setWatchlist([]);
+            setAlerts([]);
+            setSavedReports([]);
+            setHoldings([]);
+          }
+        });
+
+        unsubscribe = () => listener.subscription.unsubscribe();
       });
+    };
 
-      const { data: listener } = sb.auth.onAuthStateChange((_event, sess) => {
-        setUserId(sess?.user.id ?? null);
-        setUserEmail(sess?.user.email ?? null);
-        setAccessToken(sess?.access_token ?? null);
-        if (sess?.user.id) {
-          void syncCloudData(sess.user.id, sess.access_token);
-        } else {
-          setProfile(null);
-          setWatchlist([]);
-          setAlerts([]);
-          setSavedReports([]);
-          setHoldings([]);
-        }
-      });
-
-      unsubscribe = () => listener.subscription.unsubscribe();
-    });
+    if (hasPotentialSupabaseSession()) {
+      bootSupabase();
+    } else {
+      idleTimer = setTimeout(bootSupabase, 1800);
+    }
 
     return () => {
       active = false;
+      if (idleTimer) clearTimeout(idleTimer);
       unsubscribe?.();
     };
   }, [syncCloudData]);
 
-  // Client-side deterministic QuantTelemetry
-  const telemetry = useMemo(() => {
-    if (candles.length === 0) return null;
-    return computeQuantTelemetry(activeSymbol, timeframe, candles);
-  }, [activeSymbol, timeframe, candles]);
+  // Client-side deterministic QuantTelemetry (dynamically loaded only when needed)
+  useEffect(() => {
+    if (!needsChartData || candles.length === 0) {
+      setTelemetry(null);
+      return;
+    }
+    let cancelled = false;
+    void import('./lib/quantEngine').then(({ computeQuantTelemetry }) => {
+      if (cancelled) return;
+      setTelemetry(computeQuantTelemetry(activeSymbol, timeframe, candles));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSymbol, timeframe, candles, needsChartData]);
 
   const isAdmin = Boolean(profile?.is_admin);
   const isPro = hasProOrAdminAccess(profile);
 
   const openProUpgradeOrAdminInfo = useCallback(() => {
     if (isAdmin) {
-      toast.success('Admin access active — all Pro features are unlocked');
+      notify.success('Admin access active — all Pro features are unlocked');
       return;
     }
+    void initSupabase();
     setProModalOpen(true);
   }, [isAdmin]);
 
@@ -626,7 +676,7 @@ export function App() {
     if (!telemetry) return;
 
     if (deskMode === 'deep' && !flags.ai_deep_desk) {
-      toast.error('Deep AI Desk is temporarily paused by administrator');
+      notify.error('Deep AI Desk is temporarily paused by administrator');
       return;
     }
 
@@ -760,7 +810,7 @@ export function App() {
 
       pendingDeleteTimers.current.set(params.key, timer);
 
-      toast(`${params.label} removed`, {
+      notify(`${params.label} removed`, {
         duration: 5000,
         action: {
           label: 'Undo',
@@ -771,7 +821,7 @@ export function App() {
               pendingDeleteTimers.current.delete(params.key);
             }
             params.setList((prev) => [params.item, ...prev]);
-            toast.success(`${params.label} restored`);
+            notify.success(`${params.label} restored`);
           },
         },
       });
@@ -781,6 +831,7 @@ export function App() {
 
   const handleToggleWatchlist = async (symbol: string) => {
     if (!userId) {
+      void initSupabase();
       setAuthReason('Sign in to bookmark pairs to your Cloud Watchlist.');
       setAuthModalOpen(true);
       return;
@@ -798,13 +849,14 @@ export function App() {
       const created = await addToWatchlist(userId, symbol, 'crypto');
       if (created) {
         setWatchlist((prev) => [...prev, created]);
-        toast.success(`${symbol} added to Watchlist`);
+        notify.success(`${symbol} added to Watchlist`);
       }
     }
   };
 
   const handleSaveReport = async (report: DeskReport) => {
     if (!userId) {
+      void initSupabase();
       setAuthReason('Sign in to save AI Market Desk reports to the cloud.');
       setAuthModalOpen(true);
       return;
@@ -819,7 +871,7 @@ export function App() {
       if (row) {
         setSavedReports((prev) => [row, ...prev]);
         setSavedReportSuccess(true);
-        toast.success(`${report.symbol} AI report saved to cloud`);
+        notify.success(`${report.symbol} AI report saved to cloud`);
       }
     } finally {
       setSavingReport(false);
@@ -840,7 +892,7 @@ export function App() {
 
   const handleSignOut = async () => {
     await getSupabaseClient()?.auth.signOut();
-    toast.info('Signed out');
+    notify.info('Signed out');
   };
 
   const fiatPairConversion = useMemo(() => {
@@ -894,20 +946,24 @@ export function App() {
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-[#FFFDF7] pb-24 text-[#1A1A1A] lg:pb-10">
-      <Toaster
-        position="bottom-center"
-        toastOptions={{
-          style: {
-            background: '#FFFFFF',
-            color: '#111111',
-            border: '2px solid #111111',
-            boxShadow: '4px 4px 0px #111111',
-            fontFamily: "'Space Grotesk', sans-serif",
-            fontSize: '12px',
-            fontWeight: 700,
-          },
-        }}
-      />
+      {toasterReady && (
+        <Suspense fallback={null}>
+          <LazyToaster
+            position="bottom-center"
+            toastOptions={{
+              style: {
+                background: '#FFFFFF',
+                color: '#111111',
+                border: '2px solid #111111',
+                boxShadow: '4px 4px 0px #111111',
+                fontFamily: "'Space Grotesk', sans-serif",
+                fontSize: '12px',
+                fontWeight: 700,
+              },
+            }}
+          />
+        </Suspense>
+      )}
 
       {flags.maintenance_banner && (
         <div className="flex items-center justify-center gap-2 border-b-[3px] border-[#1A1A1A] bg-[#FDE047] px-4 py-2 text-xs font-bold uppercase text-[#111111]">
@@ -925,22 +981,25 @@ export function App() {
           <div>
             <div className="border-b-[3px] border-[#111111] bg-[#FDE047] px-4 py-4">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center border-2 border-[#111111] bg-[#0095FF] text-base font-bold text-white shadow-[3px_3px_0_#111111]">
+                <div
+                  aria-hidden="true"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center border-2 border-[#111111] bg-[#0369A1] text-base font-bold text-white shadow-[3px_3px_0_#111111]"
+                >
                   ⚡
                 </div>
                 <div className="min-w-0">
                   <div className="truncate font-display text-sm font-black uppercase tracking-tight text-[#111111]">
                     NextRate AI
                   </div>
-                  <div className="text-[10px] font-bold uppercase text-[#111111]/75">
+                  <div className="text-[10px] font-bold uppercase text-[#111111]">
                     Terminal v2.5
                   </div>
                 </div>
               </div>
             </div>
 
-            <nav className="space-y-1 p-3">
-              <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-[#7A7A7A]">
+            <nav aria-label="Desktop Navigation" className="space-y-1 p-3">
+              <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-[#52525B]">
                 Navigation
               </div>
               {navItems.map((item) => {
@@ -953,12 +1012,12 @@ export function App() {
                     onClick={() => navigateTab(item.id)}
                     className={`flex w-full items-center justify-between border-2 px-3 py-2 text-xs font-bold uppercase transition ${
                       active
-                        ? 'border-[#111111] bg-[#0095FF] text-white shadow-[3px_3px_0_#111111]'
+                        ? 'border-[#111111] bg-[#0369A1] text-white shadow-[3px_3px_0_#111111]'
                         : 'border-transparent text-[#111111] hover:border-[#111111] hover:bg-[#FFF8E7]'
                     }`}
                   >
                     <span className="flex items-center gap-2">
-                      <Icon className="h-4 w-4 shrink-0" />
+                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                       <span className="truncate">{item.label}</span>
                     </span>
                     {item.badge && (
@@ -968,7 +1027,7 @@ export function App() {
                             ? 'bg-[#FDE047] text-[#111111]'
                             : item.badge === 'PRO'
                               ? 'bg-[#BAE6FD] text-[#111111]'
-                              : 'bg-[#DCFCE7] text-[#15803D]'
+                              : 'bg-[#DCFCE7] text-[#14532D]'
                         }`}
                       >
                         {item.badge}
@@ -984,7 +1043,7 @@ export function App() {
                 className="flex w-full items-center justify-between border-2 border-transparent px-3 py-2 text-xs font-bold uppercase text-[#111111] transition hover:border-[#111111] hover:bg-[#FFF8E7]"
               >
                 <span className="flex items-center gap-2">
-                  <BookOpen className="h-4 w-4 shrink-0" />
+                  <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>Playbook</span>
                 </span>
                 <span className="border border-[#111111] bg-[#FDE047] px-1.5 py-0.5 text-[9px] font-bold text-[#111111]">
@@ -1001,26 +1060,26 @@ export function App() {
                   <div className="text-[11px] font-black uppercase tracking-tight text-[#111111]">
                     ★ ADMIN • PRO UNLOCKED
                   </div>
-                  <div className="mt-0.5 text-[10px] font-bold text-[#111111]/75">
+                  <div className="mt-0.5 text-[10px] font-bold text-[#111111]">
                     Zero Paywalls Active
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setAdminDrawerOpen(true)}
-                  className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#0095FF] py-2 text-xs font-bold uppercase text-white"
+                  className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#0369A1] py-2 text-xs font-bold uppercase text-white"
                 >
-                  <Sliders className="h-3.5 w-3.5" />
+                  <Sliders className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>ADMIN PANEL</span>
                 </button>
               </>
             ) : isPro ? (
               <div className="border-2 border-[#111111] bg-[#FDE047] px-2.5 py-2 text-center text-xs font-bold uppercase shadow-[2px_2px_0_#111111]">
                 <div className="flex items-center justify-center gap-1.5">
-                  <Crown className="h-3.5 w-3.5" />
+                  <Crown className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Pro Plan Active</span>
                 </div>
-                <div className="mt-0.5 text-[10px] font-bold text-[#111111]/75">
+                <div className="mt-0.5 text-[10px] font-bold text-[#111111]">
                   All 7 Pro Features Unlocked
                 </div>
               </div>
@@ -1028,10 +1087,13 @@ export function App() {
               flags.razorpay_billing && (
                 <button
                   type="button"
-                  onClick={() => setProModalOpen(true)}
+                  onClick={() => {
+                    void initSupabase();
+                    setProModalOpen(true);
+                  }}
                   className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#FDE047] py-2.5 text-xs font-bold uppercase text-[#111111]"
                 >
-                  <Crown className="h-3.5 w-3.5" />
+                  <Crown className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Upgrade to Pro</span>
                 </button>
               )
@@ -1039,37 +1101,42 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => {
+                void initSupabase();
+                setSettingsOpen(true);
+              }}
               className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#FFFFFF] py-2 text-xs font-bold uppercase text-[#111111]"
             >
-              <Settings className="h-3.5 w-3.5" />
-              <span>Theme & 2FA</span>
+              <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Theme &amp; 2FA</span>
             </button>
 
             {userId ? (
               <button
                 type="button"
                 onClick={() => void handleSignOut()}
+                aria-label="Sign out"
                 className="neu-btn flex w-full items-center justify-between bg-[#FFFFFF] px-3 py-2 text-[11px] font-bold text-[#111111]"
               >
                 <span className="truncate">{userEmail ?? 'Signed In'}</span>
-                <LogOut className="h-3.5 w-3.5 shrink-0" />
+                <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => {
+                  void initSupabase();
                   setAuthReason(undefined);
                   setAuthModalOpen(true);
                 }}
                 className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#FFFFFF] py-2 text-xs font-bold uppercase text-[#111111]"
               >
-                <LogIn className="h-3.5 w-3.5" />
+                <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Sign In</span>
               </button>
             )}
 
-            <div className="flex items-center justify-center gap-3 pt-1 text-[11px] font-bold text-[#52525B]">
+            <div className="flex items-center justify-center gap-3 pt-1 text-[11px] font-bold text-[#3F3F46]">
               <button
                 type="button"
                 onClick={() => setExtraView('privacy')}
@@ -1077,7 +1144,7 @@ export function App() {
               >
                 Privacy
               </button>
-              <span>•</span>
+              <span aria-hidden="true">•</span>
               <button
                 type="button"
                 onClick={() => setExtraView('terms')}
@@ -1091,9 +1158,12 @@ export function App() {
 
         {/* Main Content */}
         <div className="min-w-0 flex-1">
-          <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-[#111111] bg-[#FFFDF7] px-4 py-3 sm:px-6">
+          <header className="sticky top-0 z-30 flex min-h-[60px] flex-wrap items-center justify-between gap-3 border-b-[3px] border-[#111111] bg-[#FFFDF7] px-4 py-3 sm:px-6">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center border-2 border-[#111111] bg-[#0095FF] text-sm font-bold text-white shadow-[2px_2px_0_#111111] lg:hidden">
+              <div
+                aria-hidden="true"
+                className="flex h-8 w-8 shrink-0 items-center justify-center border-2 border-[#111111] bg-[#0369A1] text-sm font-bold text-white shadow-[2px_2px_0_#111111] lg:hidden"
+              >
                 ⚡
               </div>
               <h1 className="font-display text-lg font-bold uppercase tracking-tight text-[#111111] sm:text-xl">
@@ -1104,12 +1174,16 @@ export function App() {
             <div className="flex flex-wrap items-center gap-2">
               {activeTab === 'dashboard' && (
                 <div className="relative hidden md:block">
-                  <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-[#52525B]" />
+                  <Search
+                    aria-hidden="true"
+                    className="absolute left-2.5 top-2 h-3.5 w-3.5 text-[#3F3F46]"
+                  />
                   <input
                     type="text"
                     value={globalSearch}
                     onChange={(e) => setGlobalSearch(e.target.value)}
                     placeholder="Search 500+ assets..."
+                    aria-label="Search 500+ assets"
                     className="neu-input w-48 py-1.5 pl-8 pr-3 text-xs font-bold"
                   />
                 </div>
@@ -1125,20 +1199,20 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setAdminDrawerOpen(true)}
-                    className="neu-btn inline-flex items-center gap-1 bg-[#0095FF] px-2.5 py-1 text-[10px] font-bold uppercase text-white lg:hidden"
+                    className="neu-btn inline-flex items-center gap-1 bg-[#0369A1] px-2.5 py-1 text-[10px] font-bold uppercase text-white lg:hidden"
                   >
-                    <Sliders className="h-3 w-3" />
+                    <Sliders className="h-3 w-3" aria-hidden="true" />
                     <span>ADMIN PANEL</span>
                   </button>
                 </>
               ) : isPro ? (
                 <span className="inline-flex items-center gap-1 border-2 border-[#111111] bg-[#FDE047] px-2.5 py-1 text-[10px] font-bold uppercase text-[#111111] shadow-[2px_2px_0_#111111]">
-                  <Crown className="h-3 w-3" />
+                  <Crown className="h-3 w-3" aria-hidden="true" />
                   PRO
                 </span>
               ) : userId ? (
                 <span className="inline-flex items-center gap-1.5 border-2 border-[#111111] bg-[#FFFFFF] px-2.5 py-1 text-[10px] font-bold uppercase text-[#111111] shadow-[2px_2px_0_#111111]">
-                  <span className="inline-block h-2 w-2 rounded-full border border-[#111111] bg-[#10B981]" />
+                  <span className="inline-block h-2 w-2 rounded-full border border-[#111111] bg-[#15803D]" />
                   <span className="max-w-[110px] truncate">
                     {userEmail ? userEmail.split('@')[0] : 'Member'}
                   </span>
@@ -1147,10 +1221,13 @@ export function App() {
                 flags.razorpay_billing && (
                   <button
                     type="button"
-                    onClick={() => setProModalOpen(true)}
+                    onClick={() => {
+                      void initSupabase();
+                      setProModalOpen(true);
+                    }}
                     className="neu-btn inline-flex items-center gap-1 bg-[#FDE047] px-2.5 py-1 text-[11px] font-bold uppercase text-[#111111] lg:hidden"
                   >
-                    <Crown className="h-3 w-3" />
+                    <Crown className="h-3 w-3" aria-hidden="true" />
                     <span>Pro</span>
                   </button>
                 )
@@ -1158,21 +1235,26 @@ export function App() {
 
               <button
                 type="button"
-                onClick={() => setSettingsOpen(true)}
+                onClick={() => {
+                  void initSupabase();
+                  setSettingsOpen(true);
+                }}
                 title="Theme & 2FA Settings"
+                aria-label="Theme and 2FA Settings"
                 className="neu-btn bg-[#FFFFFF] p-1.5 text-[#111111] lg:hidden"
               >
-                <Settings className="h-3.5 w-3.5" />
+                <Settings className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
 
               {!userId && (
                 <button
                   type="button"
                   onClick={() => {
+                    void initSupabase();
                     setAuthReason(undefined);
                     setAuthModalOpen(true);
                   }}
-                  className="neu-btn bg-[#0095FF] px-3 py-1 text-[11px] font-bold uppercase text-white"
+                  className="neu-btn bg-[#0369A1] px-3 py-1 text-[11px] font-bold uppercase text-white"
                 >
                   Sign In
                 </button>
@@ -1316,7 +1398,7 @@ export function App() {
                     });
                     if (created) {
                       setHoldings((prev) => [created, ...prev]);
-                      toast.success(`${input.assetCode} added to Portfolio`);
+                      notify.success(`${input.assetCode} added to Portfolio`);
                     }
                   }}
                   onDeleteHolding={(holding) => {
@@ -1395,7 +1477,7 @@ export function App() {
                     });
                     if (created) {
                       setAlerts((prev) => [created, ...prev]);
-                      toast.success(
+                      notify.success(
                         `Alert set for ${symbol} ${direction} $${targetPrice.toLocaleString()} (${deliveryChannel})`,
                       );
                     }

@@ -125,9 +125,10 @@ export function CopilotDrawer({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close AI Copilot"
             className="neu-btn bg-[#FFE4E6] p-1.5 text-[#1A1A1A]"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -172,7 +173,7 @@ export function CopilotDrawer({
 
           {loading && (
             <div className="mr-8 flex items-center gap-2 border-2 border-[#1A1A1A] bg-[#FFF8E7] px-3.5 py-2.5 text-xs font-bold text-[#1A1A1A]">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#3B82F6]" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0369A1]" />
               <span>Analyzing live telemetry…</span>
             </div>
           )}
@@ -202,7 +203,7 @@ export function CopilotDrawer({
             <button
               type="submit"
               disabled={loading || !enabled}
-              className="neu-btn bg-[#3B82F6] p-2.5 text-white disabled:opacity-50"
+              className="neu-btn bg-[#0369A1] p-2.5 text-white disabled:opacity-50"
             >
               {loading ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

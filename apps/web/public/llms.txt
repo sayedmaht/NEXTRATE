@@ -1,0 +1,13 @@
+# NextRate AI
+
+> NextRate AI is a real-time currency, cryptocurrency, and precious metals converter and market intelligence web app streaming 500+ live assets with pro charts, client-side quant indicators, and a 4-agent AI market desk.
+
+## Core Public Pages
+- [Live Currency & Crypto Converter](https://nextrate.sayedmahtab3.workers.dev/converter): Real-time conversion across 350+ crypto coins, 165+ world fiat currencies, and metals.
+- [Live Markets Screener](https://nextrate.sayedmahtab3.workers.dev/markets): Live ticking crypto, fiat, and metal markets with breakout filters.
+- [Pro Charts & 4-Agent AI Desk](https://nextrate.sayedmahtab3.workers.dev/chart): Lightweight Charts v5 with client-side RSI, MACD, EMA, ATR, and multi-agent market analysis.
+- [Pro Traders' Playbook](https://nextrate.sayedmahtab3.workers.dev/playbook): Eight institutional real-money trading strategies evaluated live on any chart.
+
+## Legal
+- [Privacy Policy](https://nextrate.sayedmahtab3.workers.dev/privacy): Data handling and security overview.
+- [Terms of Service](https://nextrate.sayedmahtab3.workers.dev/terms): Subscription terms and educational disclaimer.

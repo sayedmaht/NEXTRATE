@@ -164,7 +164,7 @@ export function PortfolioPage({
           onClick={() =>
             onRequireAuth('Sign in to manage your multi-asset Portfolio.')
           }
-          className="neu-btn mt-5 bg-[#0095FF] px-5 py-2.5 text-xs font-bold uppercase text-white"
+          className="neu-btn mt-5 bg-[#0369A1] px-5 py-2.5 text-xs font-bold uppercase text-white"
         >
           Sign In / Create Account
         </button>
@@ -253,7 +253,7 @@ export function PortfolioPage({
         <div className="neu-card-lg bg-[#FFFFFF] p-5 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Briefcase className="h-4 w-4 text-[#0095FF]" />
+              <Briefcase className="h-4 w-4 text-[#0369A1]" />
               <span className="text-xs font-bold uppercase text-[#52525B]">
                 Live Net Worth ({baseCurrency})
               </span>
@@ -267,7 +267,7 @@ export function PortfolioPage({
                   onClick={() => setBaseCurrency(cur)}
                   className={`border-2 border-[#111111] px-2 py-0.5 font-mono text-[10px] font-bold ${
                     baseCurrency === cur
-                      ? 'bg-[#0095FF] text-white'
+                      ? 'bg-[#0369A1] text-white'
                       : 'bg-[#F7F6F2] text-[#111111]'
                   }`}
                 >
@@ -390,7 +390,7 @@ export function PortfolioPage({
             <button
               type="submit"
               disabled={submitting}
-              className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#0095FF] py-2 text-xs font-bold uppercase text-white disabled:opacity-50"
+              className="neu-btn flex w-full items-center justify-center gap-1.5 bg-[#0369A1] py-2 text-xs font-bold uppercase text-white disabled:opacity-50"
             >
               {submitting ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -457,7 +457,7 @@ export function PortfolioPage({
                     {row.avg_buy_price_usd > 0 && (
                       <div
                         className={`text-[11px] font-bold ${
-                          row.pnlPct >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'
+                          row.pnlPct >= 0 ? 'text-[#047857]' : 'text-[#DC2626]'
                         }`}
                       >
                         {row.pnlPct >= 0 ? '+' : ''}

@@ -10,6 +10,7 @@ export function getSiteBaseUrl(): string {
 export interface SeoMetaOptions {
   title: string;
   description: string;
+  ogDescription?: string;
   canonicalPath: string;
   noindex?: boolean;
 }
@@ -33,6 +34,7 @@ function upsertMetaTag(
 export function useSeoMeta({
   title,
   description,
+  ogDescription,
   canonicalPath,
   noindex = false,
 }: SeoMetaOptions): void {
@@ -44,6 +46,7 @@ export function useSeoMeta({
         : `/${canonicalPath.replace(/^\/+|\/+$/g, '').split('?')[0]}`;
     const canonicalUrl = `${baseUrl}${cleanPath}`;
     const robotsValue = noindex ? 'noindex, follow' : 'index, follow';
+    const socialDesc = ogDescription ?? description;
 
     document.title = title;
 
@@ -60,9 +63,9 @@ export function useSeoMeta({
     upsertMetaTag('name', 'description', description);
     upsertMetaTag('name', 'robots', robotsValue);
     upsertMetaTag('property', 'og:title', title);
-    upsertMetaTag('property', 'og:description', description);
+    upsertMetaTag('property', 'og:description', socialDesc);
     upsertMetaTag('property', 'og:url', canonicalUrl);
     upsertMetaTag('name', 'twitter:title', title);
-    upsertMetaTag('name', 'twitter:description', description);
-  }, [title, description, canonicalPath, noindex]);
+    upsertMetaTag('name', 'twitter:description', socialDesc);
+  }, [title, description, ogDescription, canonicalPath, noindex]);
 }
