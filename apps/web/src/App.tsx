@@ -46,6 +46,7 @@ import { BottomGlassNav, type NavTab } from './components/BottomGlassNav';
 import { ConnectionBadge } from './components/ConnectionBadge';
 import type { ThemeMode } from './components/SecuritySettingsModal';
 import { useMarket } from './context/MarketContext';
+import { useSeoMeta } from './hooks/useSeoMeta';
 import {
   fetchCrowdOdds,
   fetchKlines,
@@ -98,6 +99,15 @@ const PortfolioPage = lazy(() =>
 const WatchlistPage = lazy(() =>
   import('./pages/WatchlistPage').then((m) => ({ default: m.WatchlistPage })),
 );
+const PrivacyPage = lazy(() =>
+  import('./pages/PrivacyPage').then((m) => ({ default: m.PrivacyPage })),
+);
+const TermsPage = lazy(() =>
+  import('./pages/TermsPage').then((m) => ({ default: m.TermsPage })),
+);
+const NotFoundPage = lazy(() =>
+  import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })),
+);
 const CopilotDrawer = lazy(() =>
   import('./components/CopilotDrawer').then((m) => ({
     default: m.CopilotDrawer,
@@ -136,33 +146,101 @@ const INITIAL_DESK_STATE: DeskStreamState = {
 
 const THEME_STORAGE_KEY = 'nextrate_theme_v2';
 
+type ExtraView = 'privacy' | 'terms' | 'not-found' | null;
+
 const TAB_PATH_MAP: Record<NavTab, string> = {
   dashboard: '/',
-  convert: '/convert',
+  convert: '/converter',
   markets: '/markets',
-  'chart-ai': '/chart-ai',
+  'chart-ai': '/chart',
   portfolio: '/portfolio',
   watchlist: '/watchlist',
 };
 
-const TAB_TITLE_MAP: Record<NavTab, string> = {
-  dashboard: 'NextRate AI — Live Currency, Crypto & Multi-Agent Quant Terminal',
-  convert: 'Live Crypto, Fiat & Gold Converter — NextRate AI',
-  markets: '500+ Live Crypto & Forex Markets Screener — NextRate AI',
-  'chart-ai': 'Pro Charts, RSI/MACD & 4-Agent AI Market Desk — NextRate AI',
-  portfolio: 'Multi-Asset Crypto, Fiat & Gold Portfolio — NextRate AI',
-  watchlist: 'Cloud Watchlist & Price Alerts — NextRate AI',
+const TAB_SEO_MAP: Record<
+  NavTab,
+  { title: string; description: string; noindex: boolean }
+> = {
+  dashboard: {
+    title: 'NextRate AI — Live 500+ Crypto, FX & Gold Converter + AI',
+    description:
+      'Convert 350+ live cryptocurrencies, 165+ world fiat currencies, and precious metals in real time with pro charts, quant math, and a 4-agent AI market desk.',
+    noindex: false,
+  },
+  convert: {
+    title: 'Live Currency & Crypto Converter (500+ Assets) — NextRate AI',
+    description:
+      'Instant cross-rate converter across 350+ cryptocurrencies, 165+ fiat currencies, and Gold/Silver/Platinum with 6-currency matrix and bank fee simulator.',
+    noindex: false,
+  },
+  markets: {
+    title: 'Live 350+ Crypto & 165+ World Fiat Markets — NextRate AI',
+    description:
+      'Browse real-time WebSocket crypto prices, volume surge breakouts, dip screener, and 165+ world fiat currencies & precious metals.',
+    noindex: false,
+  },
+  'chart-ai': {
+    title: 'Live Crypto Charts, Quant Telemetry & 4-Agent AI Desk — NextRate AI',
+    description:
+      'Interactive TradingView v5 candlestick charts, live RSI/MACD/EMA/ATR quant metrics, multi-timeframe confluence, and streaming 4-Agent AI Market Desk.',
+    noindex: false,
+  },
+  portfolio: {
+    title: 'Multi-Asset Crypto, Fiat & Gold Portfolio — NextRate AI',
+    description:
+      'Track live net worth and unrealized P&L across crypto, world fiat currencies, and precious metals.',
+    noindex: true,
+  },
+  watchlist: {
+    title: 'Cloud Watchlist & Price Alerts — NextRate AI',
+    description:
+      'Manage cloud watchlists, Telegram/Webhook price alerts, and saved AI Market Desk reports.',
+    noindex: true,
+  },
 };
 
-function resolveInitialRoute(): { tab: NavTab; scrollToPlaybook: boolean } {
+function resolveInitialRoute(): {
+  tab: NavTab;
+  extra: ExtraView;
+  playbook: boolean;
+  openAdmin: boolean;
+  openSettings: boolean;
+} {
   const path = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
-  if (path === '/convert') return { tab: 'convert', scrollToPlaybook: false };
-  if (path === '/markets') return { tab: 'markets', scrollToPlaybook: false };
-  if (path === '/chart-ai') return { tab: 'chart-ai', scrollToPlaybook: false };
-  if (path === '/playbook') return { tab: 'chart-ai', scrollToPlaybook: true };
-  if (path === '/portfolio') return { tab: 'portfolio', scrollToPlaybook: false };
-  if (path === '/watchlist') return { tab: 'watchlist', scrollToPlaybook: false };
-  return { tab: 'dashboard', scrollToPlaybook: false };
+  if (path === '/') {
+    return { tab: 'dashboard', extra: null, playbook: false, openAdmin: false, openSettings: false };
+  }
+  if (path === '/converter' || path === '/convert') {
+    return { tab: 'convert', extra: null, playbook: false, openAdmin: false, openSettings: false };
+  }
+  if (path === '/markets') {
+    return { tab: 'markets', extra: null, playbook: false, openAdmin: false, openSettings: false };
+  }
+  if (path === '/chart' || path === '/chart-ai') {
+    return { tab: 'chart-ai', extra: null, playbook: false, openAdmin: false, openSettings: false };
+  }
+  if (path === '/playbook') {
+    return { tab: 'chart-ai', extra: null, playbook: true, openAdmin: false, openSettings: false };
+  }
+  if (path === '/portfolio') {
+    return { tab: 'portfolio', extra: null, playbook: false, openAdmin: false, openSettings: false };
+  }
+  if (path === '/watchlist') {
+    return { tab: 'watchlist', extra: null, playbook: false, openAdmin: false, openSettings: false };
+  }
+  if (path === '/admin') {
+    return { tab: 'dashboard', extra: null, playbook: false, openAdmin: true, openSettings: false };
+  }
+  if (path === '/settings') {
+    return { tab: 'dashboard', extra: null, playbook: false, openAdmin: false, openSettings: true };
+  }
+  if (path === '/privacy') {
+    return { tab: 'dashboard', extra: 'privacy', playbook: false, openAdmin: false, openSettings: false };
+  }
+  if (path === '/terms') {
+    return { tab: 'dashboard', extra: 'terms', playbook: false, openAdmin: false, openSettings: false };
+  }
+  return { tab: 'dashboard', extra: 'not-found', playbook: false, openAdmin: false, openSettings: false };
 }
 
 function PageSkeleton() {
@@ -192,41 +270,91 @@ export function App() {
 
   const initialRoute = useMemo(() => resolveInitialRoute(), []);
   const [activeTab, setActiveTab] = useState<NavTab>(initialRoute.tab);
+  const [extraView, setExtraView] = useState<ExtraView>(initialRoute.extra);
+  const [isPlaybookRoute, setIsPlaybookRoute] = useState(initialRoute.playbook);
   const [activeSymbol, setActiveSymbol] = useState('BTCUSDT');
   const [timeframe, setTimeframe] = useState<Timeframe>('15m');
   const [globalSearch, setGlobalSearch] = useState('');
   const playbookSectionRef = useRef<HTMLDivElement>(null);
 
-  // Sync URL path & dynamic document title / canonical link for SEO & history
+  const navigateTab = useCallback((tab: NavTab) => {
+    setExtraView(null);
+    setIsPlaybookRoute(false);
+    setActiveTab(tab);
+  }, []);
+
+  const currentSeo = useMemo(() => {
+    if (isPlaybookRoute && activeTab === 'chart-ai' && extraView === null) {
+      return {
+        title: "Real-Money Pro Traders' Playbook & AI Explainer — NextRate AI",
+        description:
+          'Evaluate 8 real-money trader playbooks (Turtle Traders, Minervini VCP, Paul Tudor Jones, Darvas Box, Raschke Holy Grail) live across 500+ assets.',
+        canonicalPath: '/playbook',
+        noindex: false,
+      };
+    }
+    const base = TAB_SEO_MAP[activeTab];
+    const pathNow =
+      window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+    const isAdminOrSettings = pathNow === '/admin' || pathNow === '/settings';
+    return {
+      title: base.title,
+      description: base.description,
+      canonicalPath: isAdminOrSettings ? pathNow : TAB_PATH_MAP[activeTab],
+      noindex: base.noindex || isAdminOrSettings,
+    };
+  }, [activeTab, extraView, isPlaybookRoute]);
+
+  useSeoMeta(
+    extraView === null
+      ? currentSeo
+      : {
+          title: currentSeo.title,
+          description: currentSeo.description,
+          canonicalPath:
+            extraView === 'privacy'
+              ? '/privacy'
+              : extraView === 'terms'
+                ? '/terms'
+                : '/',
+          noindex: extraView === 'not-found',
+        },
+  );
+
+  // Sync URL path on route transitions + handle browser back/forward
   useEffect(() => {
-    const targetPath = TAB_PATH_MAP[activeTab] ?? '/';
-    const currentPath = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+    if (extraView === 'not-found') return;
+    const targetPath =
+      extraView === 'privacy'
+        ? '/privacy'
+        : extraView === 'terms'
+          ? '/terms'
+          : isPlaybookRoute && activeTab === 'chart-ai'
+            ? '/playbook'
+            : TAB_PATH_MAP[activeTab] ?? '/';
+    const currentPath =
+      window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
     if (
       currentPath !== targetPath &&
-      !(activeTab === 'chart-ai' && currentPath === '/playbook')
+      !(currentPath === '/admin' || currentPath === '/settings')
     ) {
       window.history.pushState({}, '', targetPath);
     }
-    document.title = TAB_TITLE_MAP[activeTab];
-    const canonical = document.querySelector('link[rel="canonical"]');
-    if (canonical) {
-      canonical.setAttribute(
-        'href',
-        `https://nextrate.sayedmahtab3.workers.dev${targetPath}`,
-      );
-    }
-  }, [activeTab]);
+  }, [activeTab, extraView, isPlaybookRoute]);
 
   useEffect(() => {
     const onPopState = () => {
-      setActiveTab(resolveInitialRoute().tab);
+      const next = resolveInitialRoute();
+      setActiveTab(next.tab);
+      setExtraView(next.extra);
+      setIsPlaybookRoute(next.playbook);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   useEffect(() => {
-    if (!initialRoute.scrollToPlaybook) return;
+    if (!initialRoute.playbook) return;
     const t = setTimeout(() => {
       playbookSectionRef.current?.scrollIntoView({
         behavior: 'smooth',
@@ -234,7 +362,7 @@ export function App() {
       });
     }, 300);
     return () => clearTimeout(t);
-  }, [initialRoute.scrollToPlaybook]);
+  }, [initialRoute.playbook]);
 
   // Theme preference persisted in localStorage
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -299,8 +427,8 @@ export function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authReason, setAuthReason] = useState<string | undefined>(undefined);
   const [proModalOpen, setProModalOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [adminDrawerOpen, setAdminDrawerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(initialRoute.openSettings);
+  const [adminDrawerOpen, setAdminDrawerOpen] = useState(initialRoute.openAdmin);
 
   // Supabase User + Cloud Data
   const [supabaseReady, setSupabaseReady] = useState(isSupabaseConfigured());
@@ -699,6 +827,8 @@ export function App() {
   };
 
   const handleOpenPlaybook = () => {
+    setExtraView(null);
+    setIsPlaybookRoute(true);
     setActiveTab('chart-ai');
     setTimeout(() => {
       playbookSectionRef.current?.scrollIntoView({
@@ -744,17 +874,23 @@ export function App() {
   ];
 
   const pageTitle =
-    activeTab === 'dashboard'
-      ? 'Dashboard'
-      : activeTab === 'convert'
-        ? 'Converter'
-        : activeTab === 'markets'
-          ? 'Markets'
-          : activeTab === 'chart-ai'
-            ? 'Chart & AI Desk'
-            : activeTab === 'portfolio'
-              ? 'Portfolio'
-              : 'Saved & Alerts';
+    extraView === 'privacy'
+      ? 'Privacy Policy'
+      : extraView === 'terms'
+        ? 'Terms of Service'
+        : extraView === 'not-found'
+          ? 'Page Not Found'
+          : activeTab === 'dashboard'
+            ? 'Dashboard'
+            : activeTab === 'convert'
+              ? 'Converter'
+              : activeTab === 'markets'
+                ? 'Markets'
+                : activeTab === 'chart-ai'
+                  ? 'Chart & AI Desk'
+                  : activeTab === 'portfolio'
+                    ? 'Portfolio'
+                    : 'Saved & Alerts';
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-[#FFFDF7] pb-24 text-[#1A1A1A] lg:pb-10">
@@ -809,12 +945,12 @@ export function App() {
               </div>
               {navItems.map((item) => {
                 const Icon = item.icon;
-                const active = activeTab === item.id;
+                const active = extraView === null && activeTab === item.id;
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setActiveTab(item.id)}
+                    onClick={() => navigateTab(item.id)}
                     className={`flex w-full items-center justify-between border-2 px-3 py-2 text-xs font-bold uppercase transition ${
                       active
                         ? 'border-[#111111] bg-[#0095FF] text-white shadow-[3px_3px_0_#111111]'
@@ -932,6 +1068,24 @@ export function App() {
                 <span>Sign In</span>
               </button>
             )}
+
+            <div className="flex items-center justify-center gap-3 pt-1 text-[11px] font-bold text-[#52525B]">
+              <button
+                type="button"
+                onClick={() => setExtraView('privacy')}
+                className="hover:text-[#111111] hover:underline"
+              >
+                Privacy
+              </button>
+              <span>•</span>
+              <button
+                type="button"
+                onClick={() => setExtraView('terms')}
+                className="hover:text-[#111111] hover:underline"
+              >
+                Terms
+              </button>
+            </div>
           </div>
         </aside>
 
@@ -1028,23 +1182,31 @@ export function App() {
 
           <main className="mx-auto max-w-[1200px] px-6 py-6 lg:px-8 lg:py-8">
             <Suspense fallback={<PageSkeleton />}>
-              {activeTab === 'dashboard' && (
-                <DashboardPage
-                  searchQuery={globalSearch}
-                  odds={flags.crowd_odds_widget ? odds : []}
-                  oddsLoading={flags.crowd_odds_widget ? oddsLoading : false}
-                  onOpenPairChart={(sym) => {
-                    setActiveSymbol(sym);
-                    setActiveTab('chart-ai');
-                  }}
-                  onConvertPair={(from, to) => {
-                    setFromCode(from);
-                    setToCode(to);
-                    setActiveTab('convert');
-                  }}
-                  onNavigateMarkets={() => setActiveTab('markets')}
-                />
-              )}
+              {extraView === 'privacy' ? (
+                <PrivacyPage onBackHome={() => navigateTab('dashboard')} />
+              ) : extraView === 'terms' ? (
+                <TermsPage onBackHome={() => navigateTab('dashboard')} />
+              ) : extraView === 'not-found' ? (
+                <NotFoundPage onBackToConverter={() => navigateTab('convert')} />
+              ) : (
+                <>
+                  {activeTab === 'dashboard' && (
+                    <DashboardPage
+                      searchQuery={globalSearch}
+                      odds={flags.crowd_odds_widget ? odds : []}
+                      oddsLoading={flags.crowd_odds_widget ? oddsLoading : false}
+                      onOpenPairChart={(sym) => {
+                        setActiveSymbol(sym);
+                        navigateTab('chart-ai');
+                      }}
+                      onConvertPair={(from, to) => {
+                        setFromCode(from);
+                        setToCode(to);
+                        navigateTab('convert');
+                      }}
+                      onNavigateMarkets={() => navigateTab('markets')}
+                    />
+                  )}
 
               {activeTab === 'convert' && (
                 <ConvertPage
@@ -1258,7 +1420,37 @@ export function App() {
                   }}
                 />
               )}
+                </>
+              )}
             </Suspense>
+
+            <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-[#E4E4E7] pt-4 text-[11px] font-bold text-[#52525B]">
+              <span>
+                NextRate AI • Informational &amp; educational market analytics only
+              </span>
+              <div className="flex items-center gap-4">
+                <a
+                  href="/privacy"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setExtraView('privacy');
+                  }}
+                  className="hover:text-[#111111] hover:underline"
+                >
+                  Privacy Policy
+                </a>
+                <a
+                  href="/terms"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setExtraView('terms');
+                  }}
+                  className="hover:text-[#111111] hover:underline"
+                >
+                  Terms of Service
+                </a>
+              </div>
+            </footer>
           </main>
         </div>
       </div>
@@ -1277,7 +1469,7 @@ export function App() {
       )}
 
       {/* Mobile Bottom Navigation */}
-      <BottomGlassNav activeTab={activeTab} onSelectTab={setActiveTab} />
+      <BottomGlassNav activeTab={activeTab} onSelectTab={navigateTab} />
 
       <Suspense fallback={null}>
         {copilotOpen && (

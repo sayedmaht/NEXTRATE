@@ -1,5 +1,14 @@
 User-agent: *
 Allow: /
+Allow: /icons/
 Disallow: /api/
+Disallow: /admin
+Disallow: /portfolio
+Disallow: /watchlist
+Disallow: /settings
+
+User-agent: Googlebot-Image
+Allow: /icons/
+Allow: /og-image.png
 
 Sitemap: https://nextrate.sayedmahtab3.workers.dev/sitemap.xml

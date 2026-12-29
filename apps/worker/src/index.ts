@@ -22,11 +22,11 @@ const BOOT_TIME = Date.now();
 
 const CSP_POLICY = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://www.googletagmanager.com",
+  "script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://www.googletagmanager.com https://static.cloudflareinsights.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
-  "connect-src 'self' https://data-api.binance.vision wss://data-stream.binance.vision:443 wss://data-stream.binance.vision wss://ws-feed.exchange.coinbase.com https://cdn.jsdelivr.net https://latest.currency-api.pages.dev https://*.supabase.co wss://*.supabase.co https://api.razorpay.com https://lumberjack.razorpay.com https://*.ingest.sentry.io https://www.googletagmanager.com https://www.google-analytics.com https://analytics.google.com https://*.google-analytics.com https://*.analytics.google.com",
+  "connect-src 'self' https://data-api.binance.vision wss://data-stream.binance.vision:443 wss://data-stream.binance.vision wss://ws-feed.exchange.coinbase.com https://cdn.jsdelivr.net https://latest.currency-api.pages.dev https://*.supabase.co wss://*.supabase.co https://api.razorpay.com https://lumberjack.razorpay.com https://*.ingest.sentry.io https://www.googletagmanager.com https://www.google-analytics.com https://analytics.google.com https://*.google-analytics.com https://*.analytics.google.com https://cloudflareinsights.com",
   "frame-src https://api.razorpay.com https://checkout.razorpay.com https://www.googletagmanager.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
@@ -271,40 +271,102 @@ app.route('/api/ai', strategyExplainRoutes);
 app.route('/api/billing', billingRoutes);
 app.route('/api/telemetry', telemetryRoutes);
 
+const KNOWN_SPA_ROUTES = new Set([
+  '/',
+  '/converter',
+  '/convert',
+  '/markets',
+  '/chart',
+  '/chart-ai',
+  '/playbook',
+  '/watchlist',
+  '/portfolio',
+  '/admin',
+  '/settings',
+  '/privacy',
+  '/terms',
+]);
+
+const NOINDEX_SPA_ROUTES = new Set([
+  '/watchlist',
+  '/portfolio',
+  '/admin',
+  '/settings',
+]);
+
+function applyBaseSecurityHeaders(headers: Headers): void {
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('X-Frame-Options', 'DENY');
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+}
+
 app.notFound(async (c) => {
   if (!c.req.path.startsWith('/api/') && c.env.ASSETS) {
-    const assetRes = await c.env.ASSETS.fetch(c.req.raw);
-    const headers = new Headers(assetRes.headers);
-    headers.set('X-Content-Type-Options', 'nosniff');
-    headers.set('X-Frame-Options', 'DENY');
-    headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-    headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    const contentType = headers.get('Content-Type') ?? '';
-    if (contentType.includes('text/html') || c.req.path === '/') {
-      headers.set('Content-Security-Policy', CSP_POLICY);
+    const normalizedPath = c.req.path.toLowerCase().replace(/\/+$/, '') || '/';
+    const directRes = await c.env.ASSETS.fetch(c.req.raw);
+
+    if (directRes.status !== 404) {
+      const headers = new Headers(directRes.headers);
+      applyBaseSecurityHeaders(headers);
+      const contentType = headers.get('Content-Type') ?? '';
+      if (contentType.includes('text/html') || normalizedPath === '/') {
+        headers.set('Content-Security-Policy', CSP_POLICY);
+      }
+      if (normalizedPath === '/robots.txt') {
+        headers.set('Content-Type', 'text/plain; charset=utf-8');
+        headers.set('Cache-Control', 'public, max-age=3600');
+      } else if (normalizedPath === '/sitemap.xml') {
+        headers.set('Content-Type', 'application/xml; charset=utf-8');
+        headers.set('Cache-Control', 'public, max-age=3600');
+      } else if (normalizedPath.startsWith('/assets/')) {
+        headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+      } else if (
+        normalizedPath === '/' ||
+        normalizedPath === '/index.html' ||
+        normalizedPath === '/manifest.webmanifest' ||
+        normalizedPath === '/sw.js' ||
+        normalizedPath === '/registerSW.js'
+      ) {
+        headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+      }
+      return new Response(directRes.body, {
+        status: directRes.status,
+        statusText: directRes.statusText,
+        headers,
+      });
     }
-    if (c.req.path === '/robots.txt') {
-      headers.set('Content-Type', 'text/plain; charset=utf-8');
-      headers.set('Cache-Control', 'public, max-age=3600');
-    } else if (c.req.path === '/sitemap.xml') {
-      headers.set('Content-Type', 'application/xml; charset=utf-8');
-      headers.set('Cache-Control', 'public, max-age=3600');
-    } else if (c.req.path.startsWith('/assets/')) {
-      headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-    } else if (
-      c.req.path === '/' ||
-      c.req.path === '/index.html' ||
-      c.req.path === '/manifest.webmanifest' ||
-      c.req.path === '/sw.js' ||
-      c.req.path === '/registerSW.js'
-    ) {
-      headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+
+    // Asset not found: serve SPA shell with HTTP 200 for known routes, or HTTP 404 for unknown URLs
+    if (c.req.method === 'GET' || c.req.method === 'HEAD') {
+      const indexUrl = new URL('/index.html', c.req.url);
+      const indexRes = await c.env.ASSETS.fetch(
+        new Request(indexUrl.toString(), {
+          method: c.req.method,
+          headers: c.req.raw.headers,
+        }),
+      );
+      if (indexRes.ok) {
+        const headers = new Headers(indexRes.headers);
+        applyBaseSecurityHeaders(headers);
+        headers.set('Content-Security-Policy', CSP_POLICY);
+        headers.set('Content-Type', 'text/html; charset=utf-8');
+        headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+
+        const isKnown = KNOWN_SPA_ROUTES.has(normalizedPath);
+        if (!isKnown) {
+          headers.set('X-Robots-Tag', 'noindex, nofollow');
+        } else if (NOINDEX_SPA_ROUTES.has(normalizedPath)) {
+          headers.set('X-Robots-Tag', 'noindex, follow');
+        }
+
+        return new Response(c.req.method === 'HEAD' ? null : indexRes.body, {
+          status: isKnown ? 200 : 404,
+          statusText: isKnown ? 'OK' : 'Not Found',
+          headers,
+        });
+      }
     }
-    return new Response(assetRes.body, {
-      status: assetRes.status,
-      statusText: assetRes.statusText,
-      headers,
-    });
   }
   return c.json({ error: 'Not Found', path: c.req.path }, 404);
 });
