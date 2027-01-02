@@ -58,6 +58,10 @@ export default defineConfig(({ mode }) => ({
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [
           /^\/api\//,
+          /^\/auth\//,
+          /[?&]code=/,
+          /[?&]error=/,
+          /[?&]error_description=/,
           /^\/\.well-known\//,
           /^\/robots\.txt$/,
           /^\/sitemap\.xml$/,
@@ -67,12 +71,16 @@ export default defineConfig(({ mode }) => ({
         ],
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/api/') ||
+              url.pathname.startsWith('/auth/') ||
+              url.searchParams.has('code') ||
+              url.searchParams.has('error'),
             handler: 'NetworkOnly',
           },
           {
             urlPattern:
-              /^https:\/\/([^.]+\.)?(binance\.vision|coinbase\.com|jsdelivr\.net|currency-api\.pages\.dev|polymarket\.com|supabase\.co|razorpay\.com|sentry\.io|cloudflareinsights\.com)\/.*/i,
+              /^https:\/\/([^.]+\.)?(binance\.vision|coinbase\.com|jsdelivr\.net|currency-api\.pages\.dev|polymarket\.com|supabase\.co|accounts\.google\.com|razorpay\.com|sentry\.io|cloudflareinsights\.com)\/.*/i,
             handler: 'NetworkOnly',
           },
         ],

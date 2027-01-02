@@ -93,7 +93,14 @@ export async function createRazorpayOrder(params: {
   });
 
   if (!res.ok) {
-    throw new Error(`RAZORPAY_ORDER_FAILED_${res.status}`);
+    const errBody = (await res.json().catch(() => null)) as {
+      error?: { description?: string; reason?: string; code?: string };
+    } | null;
+    const desc =
+      errBody?.error?.description ||
+      errBody?.error?.reason ||
+      `HTTP ${res.status}`;
+    throw new Error(`RAZORPAY_ORDER_FAILED (${res.status}): ${desc}`);
   }
 
   return (await res.json()) as RazorpayOrderCreateResult;

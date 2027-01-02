@@ -25,12 +25,12 @@ const CSP_POLICY = [
   "script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://www.googletagmanager.com https://static.cloudflareinsights.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
-  "img-src 'self' data: blob: https:",
-  "connect-src 'self' https://data-api.binance.vision wss://data-stream.binance.vision:443 wss://data-stream.binance.vision wss://ws-feed.exchange.coinbase.com https://cdn.jsdelivr.net https://latest.currency-api.pages.dev https://*.supabase.co wss://*.supabase.co https://api.razorpay.com https://lumberjack.razorpay.com https://*.ingest.sentry.io https://www.googletagmanager.com https://www.google-analytics.com https://analytics.google.com https://*.google-analytics.com https://*.analytics.google.com https://cloudflareinsights.com",
+  "img-src 'self' data: blob: https://*.razorpay.com https:",
+  "connect-src 'self' https://data-api.binance.vision wss://data-stream.binance.vision:443 wss://data-stream.binance.vision wss://ws-feed.exchange.coinbase.com https://cdn.jsdelivr.net https://latest.currency-api.pages.dev https://*.supabase.co wss://*.supabase.co https://accounts.google.com https://api.razorpay.com https://lumberjack.razorpay.com https://lumberjack-cx.razorpay.com https://checkout.razorpay.com https://*.ingest.sentry.io https://www.googletagmanager.com https://www.google-analytics.com https://analytics.google.com https://*.google-analytics.com https://*.analytics.google.com https://cloudflareinsights.com",
   "frame-src https://api.razorpay.com https://checkout.razorpay.com https://www.googletagmanager.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
-  "form-action 'self'",
+  "form-action 'self' https://accounts.google.com https://*.supabase.co https://api.razorpay.com https://checkout.razorpay.com",
 ].join('; ');
 
 // Security headers across all responses
@@ -39,6 +39,7 @@ app.use('*', async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('X-Frame-Options', 'DENY');
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  c.header('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   if (c.req.path.startsWith('/api/')) {
     c.header('X-Robots-Tag', 'noindex, nofollow');
@@ -312,6 +313,7 @@ function applyBaseSecurityHeaders(headers: Headers): void {
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('X-Frame-Options', 'DENY');
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 }
 

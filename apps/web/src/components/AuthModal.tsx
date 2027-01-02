@@ -1,8 +1,12 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { z } from 'zod';
 import { KeyRound, Loader2, Lock, Mail, Sparkles, X } from 'lucide-react';
-import { toast } from 'sonner';
-import { getSupabaseClient, initSupabase } from '../lib/supabase';
+import { notify } from '../lib/notify';
+import {
+  getOrInitSupabaseClient,
+  getSupabaseClient,
+  isSupabaseConfigured,
+} from '../lib/supabase';
 
 interface AuthModalProps {
   open: boolean;
@@ -42,12 +46,38 @@ export function AuthModal({
     totp?: string;
   }>({});
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [configLoading, setConfigLoading] = useState(false);
+  const [resolvedReady, setResolvedReady] = useState(
+    supabaseReady || isSupabaseConfigured(),
+  );
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   // 2FA TOTP step state
   const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
   const [totpCode, setTotpCode] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    if (getSupabaseClient()) {
+      setResolvedReady(true);
+      return;
+    }
+    setConfigLoading(true);
+    void getOrInitSupabaseClient()
+      .then((sb) => {
+        if (!active) return;
+        setResolvedReady(Boolean(sb));
+      })
+      .finally(() => {
+        if (active) setConfigLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, supabaseReady]);
 
   if (!open) return null;
 
@@ -68,10 +98,10 @@ export function AuthModal({
     }
     setFieldErrors({});
 
-    const sb = getSupabaseClient() ?? (await initSupabase());
+    const sb = await getOrInitSupabaseClient();
     if (!sb) {
       setError(
-        'Supabase URL / Anon key not available. Check SUPABASE_URL and SUPABASE_ANON_KEY in Cloudflare Worker Variables.',
+        'Supabase URL / Anon key not available. Check SUPABASE_URL and SUPABASE_ANON_KEY in Cloudflare Worker Variables (or VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY).',
       );
       return;
     }
@@ -98,7 +128,7 @@ export function AuthModal({
           }
         }
 
-        toast.success(`Signed in as ${parsed.data.email}`);
+        notify.success(`Signed in as ${parsed.data.email}`);
         onSuccess();
         onClose();
       } else {
@@ -110,7 +140,7 @@ export function AuthModal({
         setNotice(
           'Account created! Check your email to confirm, or sign in directly if email confirmation is disabled.',
         );
-        toast.success('Account created successfully');
+        notify.success('Account created successfully');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed');
@@ -139,7 +169,7 @@ export function AuthModal({
       });
       if (verifyErr) throw verifyErr;
 
-      toast.success('2FA verified — signed in');
+      notify.success('2FA verified — signed in');
       setMfaFactorId(null);
       setTotpCode('');
       onSuccess();
@@ -152,14 +182,46 @@ export function AuthModal({
   };
 
   const handleGoogleLogin = async () => {
-    const sb = getSupabaseClient() ?? (await initSupabase());
-    if (!sb) return;
     setError(null);
-    const { error: oauthErr } = await sb.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: window.location.origin },
-    });
-    if (oauthErr) setError(oauthErr.message);
+    setGoogleLoading(true);
+    try {
+      const supabase = await getOrInitSupabaseClient();
+      if (!supabase) {
+        setError(
+          'Supabase authentication is not configured. Verify SUPABASE_URL and SUPABASE_ANON_KEY in Worker settings.',
+        );
+        return;
+      }
+
+      const { data, error: oauthErr } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: `${window.location.origin}/`,
+          scopes: 'openid email profile',
+        },
+      });
+
+      if (oauthErr) {
+        setError(oauthErr.message);
+        return;
+      }
+
+      if (data?.url) {
+        window.location.assign(data.url);
+      } else {
+        setError(
+          'Google OAuth did not return a redirect URL. Confirm Google provider is enabled in Supabase Authentication → Providers.',
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to launch Google authentication.',
+      );
+    } finally {
+      setGoogleLoading(false);
+    }
   };
 
   return (
@@ -242,7 +304,7 @@ export function AuthModal({
                 'Sync your Watchlist, Price Alerts, Saved AI Reports, and Pro plan across web & Android.'}
             </p>
 
-            {!supabaseReady && (
+            {!resolvedReady && !configLoading && (
               <div className="mt-4 border-2 border-[#1A1A1A] bg-[#FEF08A] p-3 text-xs font-bold text-[#1A1A1A]">
                 Guest mode is active. Ensure <code>SUPABASE_URL</code> and{' '}
                 <code>SUPABASE_ANON_KEY</code> are set in Cloudflare Worker
@@ -319,7 +381,7 @@ export function AuthModal({
 
               <button
                 type="submit"
-                disabled={loading || !supabaseReady}
+                disabled={loading || googleLoading || configLoading}
                 className="neu-btn flex w-full items-center justify-center gap-2 bg-[#0369A1] py-2.5 text-sm font-bold uppercase text-white disabled:opacity-50"
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -335,11 +397,20 @@ export function AuthModal({
 
             <button
               type="button"
-              disabled={!supabaseReady || loading}
-              onClick={handleGoogleLogin}
-              className="neu-btn mt-3 w-full bg-[#FFFFFF] py-2.5 text-xs font-bold uppercase text-[#1A1A1A] disabled:opacity-50"
+              disabled={loading || googleLoading || configLoading}
+              onClick={() => void handleGoogleLogin()}
+              className="neu-btn mt-3 flex w-full items-center justify-center gap-2 bg-[#FFFFFF] py-2.5 text-xs font-bold uppercase text-[#1A1A1A] disabled:opacity-50"
             >
-              Continue with Google
+              {(googleLoading || configLoading) && (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              )}
+              <span>
+                {googleLoading
+                  ? 'Redirecting to Google…'
+                  : configLoading
+                    ? 'Preparing Auth…'
+                    : 'Continue with Google'}
+              </span>
             </button>
 
             <div className="mt-4 text-center text-xs font-medium text-[#52525B]">

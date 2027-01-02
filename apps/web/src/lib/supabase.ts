@@ -32,6 +32,7 @@ async function createSupabaseInstance(
   const { createClient } = await import('@supabase/supabase-js');
   return createClient(url, key, {
     auth: {
+      flowType: 'pkce',
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
@@ -39,21 +40,74 @@ async function createSupabaseInstance(
   });
 }
 
-export function hasPotentialSupabaseSession(): boolean {
+export function hasOAuthCallbackInUrl(): boolean {
   try {
     const search = window.location.search;
     const hash = window.location.hash;
-    if (
+    return (
+      search.includes('code=') ||
+      search.includes('error=') ||
+      search.includes('error_description=') ||
       hash.includes('access_token=') ||
       hash.includes('refresh_token=') ||
-      search.includes('code=') ||
+      hash.includes('error=') ||
       hash.includes('error_description=')
-    ) {
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function extractOAuthErrorFromUrl(): string | null {
+  try {
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashRaw = window.location.hash.startsWith('#')
+      ? window.location.hash.slice(1)
+      : window.location.hash;
+    const hashParams = new URLSearchParams(hashRaw);
+    return (
+      searchParams.get('error_description') ||
+      hashParams.get('error_description') ||
+      searchParams.get('error') ||
+      hashParams.get('error')
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function cleanOAuthParamsFromUrl(): void {
+  try {
+    if (!hasOAuthCallbackInUrl()) return;
+    const url = new URL(window.location.href);
+    for (const key of ['code', 'state', 'error', 'error_code', 'error_description']) {
+      url.searchParams.delete(key);
+    }
+    const cleanHash =
+      url.hash.includes('access_token=') ||
+      url.hash.includes('refresh_token=') ||
+      url.hash.includes('error=')
+        ? ''
+        : url.hash;
+    const cleanUrl = `${url.pathname}${url.search}${cleanHash}`;
+    window.history.replaceState({}, '', cleanUrl || '/');
+  } catch {
+    // Ignore history errors
+  }
+}
+
+export function hasPotentialSupabaseSession(): boolean {
+  try {
+    if (hasOAuthCallbackInUrl()) {
       return true;
     }
     for (let i = 0; i < localStorage.length; i += 1) {
       const k = localStorage.key(i);
-      if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) {
+      if (
+        k &&
+        k.startsWith('sb-') &&
+        (k.endsWith('-auth-token') || k.endsWith('-code-verifier'))
+      ) {
         return true;
       }
     }
@@ -65,6 +119,10 @@ export function hasPotentialSupabaseSession(): boolean {
 
 export function getSupabaseClient(): SupabaseClient | null {
   return client;
+}
+
+export async function getOrInitSupabaseClient(): Promise<SupabaseClient | null> {
+  return client ?? initSupabase();
 }
 
 export function isSupabaseConfigured(): boolean {

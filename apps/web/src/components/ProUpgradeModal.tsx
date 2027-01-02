@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { PRO_PLANS } from '@nextrate/shared';
 import { Check, Crown, Loader2, ShieldCheck, X } from 'lucide-react';
-import { toast } from 'sonner';
 import {
   createRazorpayOrder,
   verifyRazorpayPayment,
 } from '../lib/apiClient';
+import { notify } from '../lib/notify';
+import { loadRazorpayCheckout } from '../lib/razorpayLoader';
+import { getSupabaseClient, initSupabase } from '../lib/supabase';
 
 interface ProUpgradeModalProps {
   open: boolean;
@@ -15,26 +17,6 @@ interface ProUpgradeModalProps {
   onClose: () => void;
   onRequireAuth: () => void;
   onUpgraded: () => void;
-}
-
-declare global {
-  interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => {
-      open: () => void;
-    };
-  }
-}
-
-function loadRazorpayCheckoutScript(): Promise<boolean> {
-  if (window.Razorpay) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.async = true;
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
 }
 
 export function ProUpgradeModal({
@@ -56,14 +38,8 @@ export function ProUpgradeModal({
 
   const handleCheckout = async () => {
     if (isAdmin) {
-      toast.success('Admin access already unlocks all Pro features.');
+      notify.success('Admin access already unlocks all Pro features.');
       onClose();
-      return;
-    }
-
-    if (!accessToken) {
-      onClose();
-      onRequireAuth();
       return;
     }
 
@@ -71,21 +47,40 @@ export function ProUpgradeModal({
     setError(null);
 
     try {
-      const order = await createRazorpayOrder(selectedPlan, accessToken);
-      const loaded = await loadRazorpayCheckoutScript();
+      let token = accessToken;
+      let resolvedEmail = userEmail;
+
+      const sb = getSupabaseClient() ?? (await initSupabase());
+      if (sb) {
+        const { data } = await sb.auth.getSession();
+        if (data.session?.access_token) {
+          token = data.session.access_token;
+          resolvedEmail = data.session.user.email ?? resolvedEmail;
+        }
+      }
+
+      if (!token) {
+        setLoading(false);
+        onClose();
+        onRequireAuth();
+        return;
+      }
+
+      const order = await createRazorpayOrder(selectedPlan, token);
+      const loaded = await loadRazorpayCheckout();
       if (!loaded || !window.Razorpay) {
         throw new Error('Unable to load Razorpay Checkout SDK.');
       }
 
       const rzp = new window.Razorpay({
         key: order.keyId,
-        amount: order.amountPaise,
+        amount: order.amount ?? order.amountPaise,
         currency: order.currency,
-        name: 'NextRate AI Pro',
-        description: PRO_PLANS[selectedPlan].label,
+        name: 'NextRate AI',
+        description: `NextRate ${PRO_PLANS[selectedPlan].label}`,
         order_id: order.orderId,
-        prefill: userEmail ? { email: userEmail } : undefined,
-        theme: { color: '#3B82F6' },
+        prefill: resolvedEmail ? { email: resolvedEmail } : undefined,
+        theme: { color: '#0369A1' },
         handler: async (response: {
           razorpay_order_id: string;
           razorpay_payment_id: string;
@@ -97,9 +92,9 @@ export function ProUpgradeModal({
                 ...response,
                 planId: selectedPlan,
               },
-              accessToken,
+              token,
             );
-            toast.success('NextRate AI Pro unlocked! Enjoy unlimited Deep Desk.');
+            notify.success('NextRate AI Pro unlocked! Enjoy unlimited Deep Desk.');
             onUpgraded();
             onClose();
           } catch (verifyErr) {
@@ -116,6 +111,16 @@ export function ProUpgradeModal({
           ondismiss: () => setLoading(false),
         },
       });
+
+      rzp.on?.('payment.failed', (failure) => {
+        const desc =
+          failure?.error?.description ||
+          failure?.error?.reason ||
+          'Payment failed inside Razorpay Checkout.';
+        setError(desc);
+        setLoading(false);
+      });
+
       rzp.open();
     } catch (err) {
       setError(

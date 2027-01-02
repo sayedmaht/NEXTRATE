@@ -92,6 +92,7 @@ export type CreateOrderRequest = z.infer<typeof CreateOrderRequestSchema>;
 
 export const CreateOrderResponseSchema = z.object({
   orderId: z.string(),
+  amount: z.number().int().positive(),
   amountPaise: z.number().int().positive(),
   currency: z.string(),
   keyId: z.string(),

@@ -61,17 +61,20 @@ import { convertUniversalAmount } from './lib/fiatEngine';
 import { notify } from './lib/notify';
 import {
   addToWatchlist,
+  cleanOAuthParamsFromUrl,
   createPortfolioHolding,
   createPriceAlert,
   deletePortfolioHolding,
   deletePriceAlert,
   deleteSavedReport,
+  extractOAuthErrorFromUrl,
   fetchPortfolioHoldings,
   fetchPriceAlerts,
   fetchSavedReports,
   fetchUserProfile,
   fetchWatchlist,
   getSupabaseClient,
+  hasOAuthCallbackInUrl,
   hasPotentialSupabaseSession,
   initSupabase,
   isSupabaseConfigured,
@@ -595,28 +598,50 @@ export function App() {
     let unsubscribe: (() => void) | undefined;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
 
+    const oauthErr = extractOAuthErrorFromUrl();
+    if (oauthErr) {
+      notify.error(`Google sign-in failed: ${oauthErr}`);
+      cleanOAuthParamsFromUrl();
+    }
+
+    const hadOAuthCallback = hasOAuthCallbackInUrl();
+
     const bootSupabase = () => {
       void initSupabase().then((sb) => {
         if (!active || !sb) return;
         setSupabaseReady(true);
 
-        void sb.auth.getSession().then(({ data }) => {
+        void sb.auth.getSession().then(({ data, error }) => {
           if (!active) return;
+          if (error) {
+            notify.error(error.message);
+            cleanOAuthParamsFromUrl();
+            return;
+          }
           const sess = data.session;
           setUserId(sess?.user.id ?? null);
           setUserEmail(sess?.user.email ?? null);
           setAccessToken(sess?.access_token ?? null);
           if (sess?.user.id) {
             void syncCloudData(sess.user.id, sess.access_token);
+            if (hadOAuthCallback) {
+              cleanOAuthParamsFromUrl();
+              notify.success(
+                `Signed in as ${sess.user.email ?? 'Google User'}`,
+              );
+            }
           }
         });
 
-        const { data: listener } = sb.auth.onAuthStateChange((_event, sess) => {
+        const { data: listener } = sb.auth.onAuthStateChange((event, sess) => {
           setUserId(sess?.user.id ?? null);
           setUserEmail(sess?.user.email ?? null);
           setAccessToken(sess?.access_token ?? null);
           if (sess?.user.id) {
             void syncCloudData(sess.user.id, sess.access_token);
+            if (event === 'SIGNED_IN' && hasOAuthCallbackInUrl()) {
+              cleanOAuthParamsFromUrl();
+            }
           } else {
             setProfile(null);
             setWatchlist([]);

@@ -165,15 +165,18 @@ billingRoutes.post('/create-order', requireAuth, async (c) => {
 
     return c.json({
       orderId: order.id,
+      amount: order.amount,
       amountPaise: order.amount,
       currency: order.currency,
       keyId: c.env.RAZORPAY_KEY_ID!,
       planId: parsed.data.planId,
     });
-  } catch {
+  } catch (err) {
+    const detail =
+      err instanceof Error ? err.message : 'Unable to initialize Razorpay order.';
     return c.json(
       {
-        error: 'Unable to initialize Razorpay checkout order.',
+        error: detail,
         code: 'RAZORPAY_ORDER_ERROR',
       },
       502,
